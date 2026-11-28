@@ -458,6 +458,22 @@ if (!only) {
   const viaText = await injected();
   if (viaColor || viaText) fail(`a URL arg injected markup (color: ${viaColor}, text: ${viaText})`);
   else console.log("  ok URL args are escaped");
+
+  // Search finds a component and a story by their names in the other language too (the page is
+  // English here): the Russian recipe title and the Russian story name.
+  {
+    const found = [];
+    for (const [q, id] of [
+      ["Виджет погоды", "recipe-weather-widget"],
+      ["Варианты кнопки", "wear-button"],
+    ]) {
+      await page.fill("#search", q);
+      found.push(await page.locator(`[data-comp="${id}"]`).count());
+    }
+    await page.fill("#search", "");
+    if (found.some((n) => n !== 1)) fail(`search in the other language found ${found} (want 1,1)`);
+    else console.log("  ok search matches names in either language");
+  }
   await setLayout("topstart");
 
   // Host values replay the same document with values set by name.

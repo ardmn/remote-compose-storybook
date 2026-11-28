@@ -21,13 +21,13 @@
   const esc = H.escape;
   // A story's name in the page's language.
   const storyName = (story) => I18n.story(story).name;
-  // Search finds a story by its name in either language, or by its function.
+  // Search finds a story by its name in either language, whatever the page's language, or by its
+  // function; a component by its title in either language.
   const storyMatches = (story, q) =>
-    [story.name, storyName(story), story.function].some((x) => x.toLowerCase().includes(q));
-  // A component's title in the page's language; search finds a component by its title in either.
+    [...I18n.storyNames(story), story.function].some((x) => x.toLowerCase().includes(q));
+  // A component's title in the page's language.
   const componentTitle = (component) => I18n.component(component).title;
-  const componentMatches = (component, q) =>
-    [component.title, componentTitle(component)].some((x) => x.toLowerCase().includes(q));
+  const componentMatches = (component, q) => I18n.componentTitles(component).some((x) => x.toLowerCase().includes(q));
 
   // ------------------------------------------------------------------------------------------
   // HTML: escaped by default

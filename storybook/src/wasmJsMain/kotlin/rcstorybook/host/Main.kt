@@ -102,7 +102,11 @@ private val lastReports = mutableMapOf<String, Map<String, Any?>>()
 
 /**
  * The selection the remote content last composed, set from inside it: the player has rendered it
- * when [RcEmbeddedPlayer]'s onRendered follows. Not snapshot state: nothing recomposes on it.
+ * when [RcEmbeddedPlayer]'s onRendered follows. The player renders a composition, and queues its
+ * document for the host, before the composition's side effects run, so a document the host is
+ * handed belongs to this selection (unless the remote content composed again in between; the page
+ * then shows that document only until the next one's report). Not snapshot state: nothing
+ * recomposes on it.
  */
 private var composedSelection: Selection? = null
 
@@ -264,7 +268,10 @@ private fun Stage() {
             onEvent = { event ->
                 emit("rcstorybook:event", toJson(describe(current.story.id, event)))
             },
-            onDocument = { document -> report(current, document) },
+            // The selection the remote content last composed, not this call's `current`: the
+            // player reads its callback when it delivers a document, so a document of the previous
+            // selection can reach the callback of this one.
+            onDocument = { document -> composedSelection?.let { report(it, document) } },
             onRendered = { composedSelection?.let(::reportSameDocument) },
             onFailure = { error ->
                 emit(
@@ -299,10 +306,6 @@ private fun Stage() {
 
 @OptIn(ExperimentalEncodingApi::class)
 private fun report(shown: Selection, document: RcDocument) {
-    // A late document of a selection the page has moved on from: the page drops it, and it must
-    // not become the last report either, which show() re-sends, reportSameDocument() relabels with
-    // the current args, and the Changes tab diffs against.
-    if (shown != selection) return
     val story = shown.story
     val bytes = RcDocumentCodec.encode(document)
     val lines = document.structureLines()
@@ -338,7 +341,8 @@ private fun report(shown: Selection, document: RcDocument) {
                 },
         )
     lastReports[story.id] = report
-    hostDocument = bytes
+    // Host values replay the document of the args shown now, never a late one of earlier args.
+    if (shown == selection) hostDocument = bytes
     emit(DOCUMENT_EVENT, toJson(report))
 }
 
@@ -350,12 +354,13 @@ private fun report(shown: Selection, document: RcDocument) {
 private fun reportSameDocument(shown: Selection) {
     val id = shown.story.id
     val last = lastReports[id]
-    if (shown != selection || last == null || last[REPORT_ARGS] == shown.canonicalArgs) return
+    if (last == null || last[REPORT_ARGS] == shown.canonicalArgs) return
     val report = last + mapOf(REPORT_ARGS to shown.canonicalArgs, REPORT_DIFF to null)
     lastReports[id] = report
     // show() dropped the replay document for the new args; it is this same document, so host
     // values set from now on replay it, as they do after a new one.
-    (last[REPORT_BASE64] as? String)?.let { hostDocument = Base64.decode(it) }
+    if (shown == selection)
+        (last[REPORT_BASE64] as? String)?.let { hostDocument = Base64.decode(it) }
     emit(DOCUMENT_EVENT, toJson(report))
 }
 

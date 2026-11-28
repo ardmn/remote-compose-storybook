@@ -1155,6 +1155,14 @@
       const ru = I18n.lang === "ru" && componentsRu[component.id];
       return { title: (ru && ru[0]) || component.title, description: (ru && ru[1]) || component.description };
     },
+    // Every title a component has, in any language, whatever the page's language: search matches each.
+    componentTitles(component) {
+      return [component.title, componentsRu[component.id]?.[0]].filter(Boolean);
+    },
+    // Every name a story has, in any language.
+    storyNames(story) {
+      return [story.name, storiesRu[story.id]?.[0]].filter(Boolean);
+    },
     // The story's name and description in the current language: {name, description}.
     story(story) {
       const ru = I18n.lang === "ru" && storiesRu[story.id];
