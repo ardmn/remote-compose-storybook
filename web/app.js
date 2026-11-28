@@ -5,12 +5,13 @@
 //   rcstorybook:ready     the bridge is installed
 //   rcstorybook:document  a story produced a document  {story, args, bytes, operations, structure, diff, base64}
 //   rcstorybook:event     the player raised an event    {story, type, detail}
-//   rcstorybook:failure   a story failed to compose      {story, message}
+//   rcstorybook:failure   a story failed to compose      {story, args, message}
 // Everything else here (navigation, controls, code, docs) is plain DOM.
 //
 // For tests, <body> carries data-showing ("<story> <args>": what the page last asked the player to
 // show) and data-rendered (the same for the last document the player made): the stage shows what
-// the page asked for when the two are equal. data-failed names a story that failed to compose.
+// the page asked for when the two are equal. data-failed names a story that failed to compose the
+// args the page asked for; it goes once a document of the args it asks for next arrives.
 (function () {
   "use strict";
 
@@ -495,12 +496,16 @@
     if (held) acceptDocument(held);
   }
 
-  // Shows a document report of the current story in the panels, if it is for the args the page
-  // last asked for (play()); a report for any other args is a late one and is dropped.
+  // Whether a report (document or failure) of the current story is for the args the page last
+  // asked for (play()); a report for any other args is a late one, and is dropped.
+  const forShownArgs = (report) => report.args === state.current.expectedArgs;
+
+  // Shows a document report of the current story in the panels, if it is for the shown args.
   function acceptDocument(doc) {
-    if (doc.args !== state.current.expectedArgs) return;
+    if (!forShownArgs(doc)) return;
     state.lastDocument = doc;
     overlay(null);
+    delete document.body.dataset.failed;
     $("docStats").textContent = t("stats", { bytes: doc.bytes.toLocaleString(), ops: doc.operations });
     const { component, story } = state.current;
     const stageLabel = t("stage.label", { component: componentTitle(component), story: storyName(story) }); // lint-ok: a translation key
@@ -1177,7 +1182,11 @@ dependencies {
     });
     window.addEventListener("rcstorybook:failure", (e) => {
       const f = JSON.parse(e.detail);
-      if (!state.current || f.story !== state.current.story.id) return;
+      // The previous args (or story) failing late says nothing about the args shown now
+      // (ardmn/work#183). A failure is not held as a document is: the player reports one only from
+      // its own composition, after show() has returned; show()'s own one, for an id the catalog
+      // does not have, cannot name a story the page shows.
+      if (!state.current || f.story !== state.current.story.id || !forShownArgs(f)) return;
       overlay(t("stage.failed", { message: f.message }), true);
       document.body.dataset.failed = f.story;
     });

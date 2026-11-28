@@ -444,6 +444,54 @@ if (!only) {
     await page.click('[data-tab="controls"]');
   }
 
+  // The same for a failure (ardmn/work#183): one for the story's previous args, reported after the
+  // page asked for new ones, leaves the stage as it is; one for the shown args puts the failure up,
+  // and the next args' document takes it down. No story fails on purpose, so the failure event is
+  // dispatched as the player dispatches it; the state is read right after, as above.
+  {
+    const fails = (args) =>
+      page.evaluate((reportArgs) => {
+        const story = document.body.dataset.showing.split(" ")[0];
+        const report = {
+          story,
+          args: reportArgs ?? document.body.dataset.showing.slice(story.length + 1),
+          message: "INJECTED FAILURE",
+        };
+        window.dispatchEvent(new CustomEvent("rcstorybook:failure", { detail: JSON.stringify(report) }));
+        const overlay = !document.getElementById("stageOverlay").hidden;
+        return { story, failed: document.body.dataset.failed ?? null, overlay };
+      }, args);
+    const stale = await fails(JSON.stringify({ firstWeight: "previous" }));
+    if (stale.failed !== null || stale.overlay)
+      fail(`a failure of the story's previous args showed over the current ones: ${JSON.stringify(stale)}`);
+    // The control: the same failure for the args the page asked for shows.
+    const current = await fails(null);
+    if (current.failed !== current.story || !current.overlay)
+      fail(`a failure of the requested args did not show: ${JSON.stringify(current)}`);
+    // Recovery waits on the page's state: new args shown, their document rendered, no failure up.
+    await page.evaluate(() => {
+      delete document.body.dataset.showing;
+      delete document.body.dataset.rendered;
+    });
+    await page.locator('[data-arg="firstWeight"]').fill("3");
+    const recovered = await page
+      .waitForFunction(
+        () => {
+          const { showing, rendered, failed } = document.body.dataset;
+          return (
+            !!showing && rendered === showing && failed === undefined && document.getElementById("stageOverlay").hidden
+          );
+        },
+        null,
+        { timeout: 10000 },
+      )
+      .then(() => true)
+      .catch(() => false);
+    if (!recovered) fail("the next args' document left the failure of the previous ones up");
+    if (stale.failed === null && !stale.overlay && current.overlay && recovered)
+      console.log("  ok a late failure of old args is dropped; one of the shown args shows, then clears");
+  }
+
   // Args from a URL are clamped or defaulted, and the Code tab prints what the player draws.
   await openStory("remote-box--content-alignment", "?boxSize=99999&childSize=abc&contentAlignment=Bogus");
   const usage = await page.textContent("#code pre");

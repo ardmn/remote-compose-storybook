@@ -57,7 +57,19 @@ private const val OPAQUE = 0xFF000000L
 /** The page's event for a document report (web/app.js listens for it). */
 private const val DOCUMENT_EVENT = "rcstorybook:document"
 
-/** The document report's args (as show() returns them) and its structural diff. */
+/** The page's event for a story that failed to compose or render. */
+private const val FAILURE_EVENT = "rcstorybook:failure"
+
+/** A report's (document, failure, event) story id. */
+private const val REPORT_STORY = "story"
+
+/** A failure report's message. */
+private const val REPORT_MESSAGE = "message"
+
+/** What show() returns for an id the catalog does not have: no args. */
+private const val NO_ARGS = "{}"
+
+/** A document or failure report's args (as show() returns them), and a document's diff. */
 private const val REPORT_ARGS = "args"
 private const val REPORT_DIFF = "diff"
 
@@ -109,6 +121,15 @@ private val lastReports = mutableMapOf<String, Map<String, Any?>>()
  * recomposes on it.
  */
 private var composedSelection: Selection? = null
+
+/**
+ * The selection the remote content last started to compose, set from inside its composition rather
+ * than a side effect: a composition that throws never runs its side effects. A failure the player
+ * reports belongs to it, not to the selection the page has asked for since (ardmn/work#183): the
+ * player calls the latest onFailure, so the stage's `current` there may already be the next one.
+ * Not snapshot state, so writing it while composing invalidates nothing.
+ */
+private var attemptedSelection: Selection? = null
 
 /**
  * Values the page sets "as the host app" (the Host values tab), by the document's own variable
@@ -178,10 +199,16 @@ private fun show(id: String, rawArgs: JsAny, fresh: Boolean): String {
         storiesById[id]
             ?: run {
                 emit(
-                    "rcstorybook:failure",
-                    toJson(mapOf("story" to id, "message" to "Unknown story $id")),
+                    FAILURE_EVENT,
+                    toJson(
+                        mapOf(
+                            REPORT_STORY to id,
+                            REPORT_ARGS to NO_ARGS,
+                            REPORT_MESSAGE to "Unknown story $id",
+                        ),
+                    ),
                 )
-                return "{}"
+                return NO_ARGS
             }
     val values =
         story.args.associate { arg ->
@@ -274,18 +301,24 @@ private fun Stage() {
             onDocument = { document -> composedSelection?.let { report(it, document) } },
             onRendered = { composedSelection?.let(::reportSameDocument) },
             onFailure = { error ->
+                val failed = attemptedSelection ?: current
                 emit(
-                    "rcstorybook:failure",
+                    FAILURE_EVENT,
                     toJson(
                         mapOf(
-                            "story" to current.story.id,
-                            "message" to (error.message ?: error.toString()),
+                            REPORT_STORY to failed.story.id,
+                            // The args that failed, as show() returned them: the page drops the
+                            // failure unless it shows them (web/app.js), as it does a late
+                            // document.
+                            REPORT_ARGS to failed.canonicalArgs,
+                            REPORT_MESSAGE to (error.message ?: error.toString()),
                         ),
                     ),
                 )
             },
             key = current,
         ) {
+            attemptedSelection = current
             SideEffect { composedSelection = current }
             if (config.centered) {
                 // Storybook's "centered" layout: a full-size box around the story. It is part of
@@ -323,7 +356,7 @@ private fun report(shown: Selection, document: RcDocument) {
     lastDocuments[story.id] = lines
     val report =
         mapOf(
-            "story" to story.id,
+            REPORT_STORY to story.id,
             // The args this document was made from, as show() returned them.
             REPORT_ARGS to shown.canonicalArgs,
             "bytes" to bytes.size,
@@ -379,7 +412,7 @@ private fun screenReaderTexts(document: RcDocument): List<String> {
 }
 
 private fun describe(storyId: String, event: RcPlayerEvent): Map<String, Any?> =
-    mapOf("story" to storyId, "type" to event::class.simpleName, "detail" to event.toString())
+    mapOf(REPORT_STORY to storyId, "type" to event::class.simpleName, "detail" to event.toString())
 
 private fun encodePng(bitmap: ImageBitmap): ByteArray? =
     Image.makeFromBitmap(bitmap.asSkiaBitmap()).encodeToData(EncodedImageFormat.PNG)?.bytes
