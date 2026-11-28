@@ -78,6 +78,17 @@ console.log(`${catalog.components.length} components, ${stories.length} stories 
   if (missing.length || extra.length)
     fail(`web/i18n.js storiesRu: missing ${missing.join(", ") || "none"}; not a story ${extra.join(", ") || "none"}`);
 }
+// Every arg description has its Russian text (web/i18n.js argDocsRu, by the English text), and
+// nothing is translated that no arg says.
+{
+  const translated = await page.evaluate(() => Object.keys(window.RcI18n.keys.argDocsRu));
+  const docs = new Set(stories.flatMap((s) => s.args.map((a) => a.doc)).filter(Boolean));
+  if (!docs.size) fail("no arg has a description: the Russian arg-doc check checks nothing");
+  const missing = [...docs].filter((d) => !translated.includes(d));
+  const extra = translated.filter((d) => !docs.has(d));
+  if (missing.length || extra.length)
+    fail(`web/i18n.js argDocsRu: missing ${missing.join(" | ") || "none"}; no arg says ${extra.join(" | ") || "none"}`);
+}
 // Every component has its Russian description (and a Russian title where its title is prose).
 // Component titles by language, for the static pages below.
 const componentsRu = await page.evaluate(() => window.RcI18n.keys.componentsRu);
@@ -388,12 +399,32 @@ if (!only) {
   if ((await openStory("remote-box--layering")) !== "ok") fail("returning to the same story left it rendering");
   else console.log("  ok return to the same story");
 
-  // A late document for the shown story's other args (the player still finishing the previous
-  // args) changes nothing on the page; one for the args the page asked for is shown. Reports are
+  // Late reports for the shown story's other args (the player still finishing the previous args)
+  // change nothing on the page; reports for the args the page asked for are shown. Reports are
   // dispatched as the player dispatches them, and the listener runs inside dispatchEvent, so the
   // state read right after it is the state the report left: no waiting.
   {
     await openStory("remote-row--weights");
+    // Args the page never asked for: a report of the story's previous args.
+    const staleArgs = JSON.stringify({ firstWeight: "previous" });
+    // Dispatches a report of `type` for the shown story with `fields`, for `args` (null: the args
+    // the page asked for), and returns the stage's state right after.
+    const inject = (type, fields, args) =>
+      page.evaluate(
+        ([eventType, reportFields, reportArgs]) => {
+          const story = document.body.dataset.showing.split(" ")[0];
+          const args = reportArgs ?? document.body.dataset.showing.slice(story.length + 1);
+          const detail = JSON.stringify({ story, args, ...reportFields });
+          window.dispatchEvent(new CustomEvent("rcstorybook:" + eventType, { detail }));
+          const overlay = document.getElementById("stageOverlay");
+          return {
+            story,
+            failed: document.body.dataset.failed ?? null,
+            overlay: overlay.hidden ? null : overlay.textContent,
+          };
+        },
+        [type, fields, args],
+      );
     const panels = () =>
       page.evaluate(() => ({
         stats: document.getElementById("docStats").textContent,
@@ -401,36 +432,141 @@ if (!only) {
         stageText: document.getElementById("stageText").textContent,
         document: document.getElementById("document").textContent,
       }));
-    const deliver = (args) =>
-      page.evaluate((reportArgs) => {
-        const story = document.body.dataset.showing.split(" ")[0];
-        const report = {
-          story,
-          args: reportArgs ?? document.body.dataset.showing.slice(story.length + 1),
-          bytes: 987654,
-          operations: 4321,
-          structure: "INJECTED DOCUMENT",
-          diff: null,
-          base64: "",
-          texts: ["INJECTED TEXT"],
-          named: [],
-        };
-        window.dispatchEvent(new CustomEvent("rcstorybook:document", { detail: JSON.stringify(report) }));
-      }, args);
+    const injectedDocument = {
+      bytes: 987654,
+      operations: 4321,
+      structure: "INJECTED DOCUMENT",
+      diff: null,
+      base64: "",
+      texts: ["INJECTED TEXT"],
+      named: [],
+    };
     await page.click('[data-tab="document"]');
     const before = await panels();
-    await deliver(JSON.stringify({ firstWeight: "previous" }));
+    await inject("document", injectedDocument, staleArgs);
     const afterStale = await panels();
     const changed = Object.keys(before).filter((k) => before[k] !== afterStale[k]);
     if (changed.length) fail(`a document for the story's previous args changed ${changed.join(", ")}`);
     // The control: the same report with the args the page asked for reaches the panels.
-    await deliver(null);
+    await inject("document", injectedDocument, null);
     const afterCurrent = await panels();
     if (!afterCurrent.stats.includes("4321") || !afterCurrent.document.includes("INJECTED DOCUMENT"))
       fail(`a document for the requested args was not shown: ${JSON.stringify(afterCurrent)}`);
     if (!changed.length && afterCurrent.stats.includes("4321"))
       console.log("  ok a late document for old args is dropped");
     await page.click('[data-tab="controls"]');
+
+    // The same for a failure (ardmn/work#183). No story fails on purpose, so failures are
+    // injected too; while the player "fails", its documents are kept from the page (the player
+    // reports through window.dispatchEvent, wrapped here), so the page sees what it would see of a
+    // real failure.
+    const injectedFailure = { message: "INJECTED FAILURE" };
+    const stale = await inject("failure", injectedFailure, staleArgs);
+    if (stale.failed !== null || stale.overlay !== null)
+      fail(`a failure of the story's previous args showed over the current ones: ${JSON.stringify(stale)}`);
+    const shownArgs = () => page.evaluate(() => document.body.dataset.showing);
+    const lastGood = await shownArgs();
+    // The args shown now are the story's defaults (openStory above passed none).
+    const weights = stories.find((st) => st.id === "remote-row--weights");
+    const defaultWeight = String(weights.args.find((a) => a.name === "firstWeight").default);
+    await page.evaluate(() => {
+      window.e2eDispatch = window.dispatchEvent;
+      window.dispatchEvent = (event) =>
+        window.e2eHoldDocuments && event.type === "rcstorybook:document"
+          ? true
+          : window.e2eDispatch.call(window, event);
+      window.e2eHoldDocuments = true;
+    });
+    // Waits until the page shows the failure (`failed`), or the stage with no failure, for the
+    // args data-showing names when `showing` is given.
+    const settled = (failed, showing) =>
+      page
+        .waitForFunction(
+          ([wantFailed, wantShowing]) => {
+            const { dataset } = document.body;
+            const overlay = document.getElementById("stageOverlay");
+            if (wantShowing && dataset.showing !== wantShowing) return false;
+            return wantFailed
+              ? dataset.failed === dataset.showing.split(" ")[0] &&
+                  !overlay.hidden &&
+                  overlay.textContent.includes("INJECTED FAILURE")
+              : dataset.failed === undefined && overlay.hidden && dataset.rendered === dataset.showing;
+          },
+          [failed, showing],
+          { timeout: 10000 },
+        )
+        .then(() => true)
+        .catch(() => false);
+    // New args fail: their failure shows.
+    await page.locator('[data-arg="firstWeight"]').fill("3");
+    await page.waitForFunction((was) => document.body.dataset.showing !== was, lastGood, { timeout: 10000 });
+    const current = await inject("failure", injectedFailure, null);
+    if (current.failed !== current.story || current.overlay === null)
+      fail(`a failure of the requested args did not show: ${JSON.stringify(current)}`);
+    // Back to the args of the last document: the player still draws it and reports nothing.
+    await page.locator('[data-arg="firstWeight"]').fill(defaultWeight);
+    const back = await settled(false, lastGood);
+    if (!back) fail("returning to the last document's args left the failure of other args up");
+    // The view re-rendered in the other language, and back, keeps the failure of the shown args.
+    await page.locator('[data-arg="firstWeight"]').fill("3");
+    await page.waitForFunction((was) => document.body.dataset.showing !== was, lastGood, { timeout: 10000 });
+    await inject("failure", injectedFailure, null);
+    // The language switch shows the story at the address's args, which follow a control change
+    // a moment later (syncUrl): wait for them.
+    await page.waitForFunction(() => location.hash.includes("firstWeight=3"), null, { timeout: 3000 });
+    await page.click("#langBtn");
+    const keptRu = await settled(true, null);
+    await page.click("#langBtn");
+    const keptEn = await settled(true, null);
+    if (!keptRu || !keptEn)
+      fail(`switching the language lost the failure of the shown args (ru ${keptRu}, en ${keptEn})`);
+    // The player recovers: the next args' document takes the failure down.
+    await page.evaluate(() => (window.e2eHoldDocuments = false));
+    await page.locator('[data-arg="firstWeight"]').fill("2");
+    const recovered = await settled(false, null);
+    if (!recovered) fail("the next args' document left the failure of the previous ones up");
+    // A render failure after the shown args' document: the language switch re-sends that document
+    // (show() has nothing new), and the failure must stay up over it.
+    await inject("failure", injectedFailure, null);
+    await page.waitForFunction(() => location.hash.includes("firstWeight=2"), null, { timeout: 3000 });
+    await page.click("#langBtn");
+    const afterDocRu = await settled(true, null);
+    await page.click("#langBtn");
+    const afterDocEn = await settled(true, null);
+    if (!afterDocRu || !afterDocEn)
+      fail(`a document re-sent for the failed args took their failure down (ru ${afterDocRu}, en ${afterDocEn})`);
+    await page.locator('[data-arg="firstWeight"]').fill(defaultWeight);
+    const recoveredAgain = await settled(false, null);
+    if (!recoveredAgain) fail("other args after a render failure left it up");
+    await page.evaluate(() => (window.dispatchEvent = window.e2eDispatch));
+    // A failure, then the overview, then the story at other args: the story view's "Rendering…"
+    // stays up until their document, rather than the old failure taking it down. Read in the
+    // hashchange listener after the page's own, which shows the story synchronously.
+    await inject("failure", injectedFailure, null);
+    const reopened = await page.evaluate(async () => {
+      const id = document.body.dataset.showing.split(" ")[0];
+      const shown = (hash) =>
+        new Promise((resolve) => {
+          addEventListener("hashchange", () => resolve(), { once: true });
+          location.hash = hash;
+        });
+      await shown("#/");
+      await shown("#/story/" + id + "?firstWeight=3");
+      const overlay = document.getElementById("stageOverlay");
+      return { failed: document.body.dataset.failed ?? null, overlay: overlay.hidden ? null : overlay.textContent };
+    });
+    const rendering = await page.evaluate(() => window.RcI18n.t("stage.rendering"));
+    if (reopened.failed !== null || reopened.overlay !== rendering)
+      fail(`reopening the story at other args after a failure: ${JSON.stringify(reopened)}`);
+    if (!(await settled(false, null))) fail("reopening the story after a failure never rendered");
+    if (
+      stale.failed === null &&
+      stale.overlay === null &&
+      current.overlay &&
+      [back, keptRu, keptEn, recovered, afterDocRu, afterDocEn, recoveredAgain].every(Boolean) &&
+      reopened.overlay === rendering
+    )
+      console.log("  ok failures: late ones dropped, shown ones kept across a language switch, cleared by other args");
   }
 
   // Args from a URL are clamped or defaulted, and the Code tab prints what the player draws.
@@ -646,6 +782,60 @@ if (only) {
   if (ru[0] !== "?lang=ru" || ru[1] !== `#/story/${s.id}` || ru[2] !== "ru") fail(`?play led to ${ru.join(" ")}`);
   else console.log("  ok ?play opens the story, in the page's language");
   await page.evaluate(() => localStorage.removeItem("rcsb-lang"));
+}
+
+// The Russian page names everything a screen reader reads in Russian (ardmn/work#182): no label,
+// title or placeholder in the page (the player's canvas included) is an English text the
+// dictionary translates, and the Controls tab describes args in Russian. Switching the language
+// relabels the canvas. Its own context: the page remembers the language it was opened in.
+// (The arg-doc check above fails the run when no story documents an arg.)
+const documented = stories.find((st) => st.args.some((a) => a.doc));
+if (!only && documented) {
+  const ruContext = await browser.newContext({ viewport: { width: 1360, height: 1000 }, locale: "ru-RU" });
+  const ruPage = await ruContext.newPage();
+  await ruPage.goto(base + "?lang=ru");
+  await ruPage.waitForFunction(() => !!window.rcStorybook, null, { timeout: 60000 });
+  const shown = await stageTools(ruPage, base + "?lang=ru").openStory(documented.id);
+  if (shown !== "ok") fail(`?lang=ru ${documented.id}: ${shown}`);
+  const { english, docs, wanted } = await ruPage.evaluate(() => {
+    const { en, ru, argDocsRu } = window.RcI18n.keys;
+    // The English texts the dictionary translates, as patterns: "{name} colour" matches any name.
+    const literal = (text) => text.replace(/[.*+?^$()|[\]\\]/g, "\\$&");
+    const translated = Object.keys(en)
+      .filter((k) => ru[k] !== en[k])
+      .map((k) => new RegExp("^" + literal(en[k]).replace(/\{\w+\}/g, ".+") + "$", "s"));
+    const isEnglish = (value) => value !== null && translated.some((re) => re.test(value));
+    const all = [];
+    const walk = (root) =>
+      root.querySelectorAll("*").forEach((el) => {
+        all.push(el);
+        if (el.shadowRoot) walk(el.shadowRoot);
+      });
+    walk(document);
+    const english = all.flatMap((el) =>
+      ["aria-label", "title", "placeholder"]
+        .filter((at) => isEnglish(el.getAttribute(at)))
+        .map((at) => `${el.id || el.tagName.toLowerCase()} ${at}="${el.getAttribute(at)}"`),
+    );
+    const docs = [...document.querySelectorAll("#controls td.doc")].map((td) => td.textContent).filter(Boolean);
+    return { english, docs, wanted: Object.values(argDocsRu) };
+  });
+  if (english.length) fail(`?lang=ru: English left: ${english.join("; ")}`);
+  if (!docs.length || docs.some((d) => !wanted.includes(d)))
+    fail(`?lang=ru ${documented.id}: arg descriptions ${JSON.stringify(docs)}`);
+  await ruPage.click("#langBtn");
+  const canvasLabel = await ruPage.evaluate(() => {
+    for (const el of document.querySelectorAll("#stage, #stage *")) {
+      const canvas = (el.shadowRoot || el).querySelector("canvas");
+      if (canvas) return canvas.getAttribute("aria-label");
+    }
+    return null;
+  });
+  const wantCanvas = await ruPage.evaluate(() => window.RcI18n.keys.en["stage.canvas"]);
+  if (canvasLabel !== wantCanvas) fail(`after switching to English the canvas is labelled ${canvasLabel}`);
+  if (!english.length && docs.length && canvasLabel === wantCanvas)
+    console.log(`  ok Russian labels and arg descriptions (${documented.id}), the canvas relabelled in English`);
+  await ruContext.close();
 }
 
 await browser.close();

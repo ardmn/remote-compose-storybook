@@ -1,6 +1,7 @@
 // Translations with markup must go through tHtml() in web/app.js: t() and data-i18n escape their
 // text, so a tag added to a plain key would show up literally. This fails the lint when a key used
-// as plain text contains markup in any language, or a tHtml() key has none (it should then be t()).
+// as plain text contains markup in any language, or a tHtml() key has none (it should then be t()),
+// and when a key is in one language's dictionary only.
 import { readFileSync } from "node:fs";
 import { runInNewContext } from "node:vm";
 
@@ -31,6 +32,13 @@ const problems = [
   ...[...plain].filter(hasMarkup).map((k) => `${k}: has markup but is rendered as plain text; use tHtml()`),
   ...[...markup].filter((k) => !hasMarkup(k)).map((k) => `${k}: rendered with tHtml() but has no markup; use t()`),
   ...[...plain, ...markup].filter((k) => !(k in en)).map((k) => `${k}: missing in the English translations`),
+  // t() falls back to English, so a key missing in Russian shows English on the Russian page.
+  ...Object.keys(en)
+    .filter((k) => !(k in ru))
+    .map((k) => `${k}: missing in the Russian translations`),
+  ...Object.keys(ru)
+    .filter((k) => !(k in en))
+    .map((k) => `${k}: in the Russian translations only`),
 ];
 if (problems.length) {
   console.error(problems.join("\n"));

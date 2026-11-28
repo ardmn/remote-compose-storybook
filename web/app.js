@@ -5,12 +5,13 @@
 //   rcstorybook:ready     the bridge is installed
 //   rcstorybook:document  a story produced a document  {story, args, bytes, operations, structure, diff, base64}
 //   rcstorybook:event     the player raised an event    {story, type, detail}
-//   rcstorybook:failure   a story failed to compose      {story, message}
+//   rcstorybook:failure   a story failed to compose      {story, args, message}
 // Everything else here (navigation, controls, code, docs) is plain DOM.
 //
 // For tests, <body> carries data-showing ("<story> <args>": what the page last asked the player to
 // show) and data-rendered (the same for the last document the player made): the stage shows what
-// the page asked for when the two are equal. data-failed names a story that failed to compose.
+// the page asked for when the two are equal. data-failed names a story that failed to compose the
+// args the page asked for; it goes when the page asks for other args or a document of them arrives.
 (function () {
   "use strict";
 
@@ -95,6 +96,9 @@
     componentByStory: new Map(),
     current: null, // { story, component, values }
     lastDocument: null,
+    // The failure report on the stage ({story, args, message}), until a document replaces it or the
+    // page asks for other args.
+    failure: null,
     actions: [],
     expanded: new Set(),
     tab: "controls",
@@ -194,9 +198,10 @@
     const label = () => {
       const canvas = findCanvas();
       if (!canvas) return;
-      if (canvas.getAttribute("role") !== "application") {
-        canvas.setAttribute("role", "application");
-        canvas.setAttribute("aria-label", "Remote Compose player: interact with the story");
+      // The label in the page's language, again after the language changes (initLanguage calls this).
+      const wanted = { role: "application", "aria-label": t("stage.canvas") }; // lint-ok: a DOM attribute name and a translation key
+      for (const [attr, value] of Object.entries(wanted)) {
+        if (canvas.getAttribute(attr) !== value) canvas.setAttribute(attr, value);
       }
       if (observed !== canvas) {
         observed = canvas;
@@ -206,13 +211,18 @@
     };
     label();
     new MutationObserver(label).observe($("stage"), { childList: true, subtree: true });
+    relabelPlayerCanvas = label;
   }
+
+  // Labels the player's canvas again in the page's language; set once labelPlayerCanvas runs.
+  let relabelPlayerCanvas = () => {};
 
   function initLanguage() {
     I18n.apply(document);
     $("langBtn").addEventListener("click", () => {
       I18n.set(I18n.lang === "ru" ? "en" : "ru");
       I18n.apply(document);
+      relabelPlayerCanvas();
       if (state.catalog) {
         const current = state.current;
         if (current) state.current = null; // re-render the story view in the new language
@@ -437,6 +447,9 @@
     // eslint-disable-next-line no-restricted-syntax -- how is I18n.how(): bundled markup from i18n.js
     setHtml($("storyHow"), how ? html`<summary>${t("how.title")}</summary>${raw(how)}` : html``);
     document.title = componentTitle(component) + " · " + words.name + " — Remote Compose Storybook";
+    // The stage names its story (index.html's generic label is for before any story is shown).
+    const stageLabel = t("stage.label", { component: componentTitle(component), story: words.name }); // lint-ok: a translation key
+    $("stage").setAttribute("aria-label", stageLabel); // lint-ok: a DOM attribute name, as everywhere in this file
     sizeStage();
     // Stage and story go to the player together, so it never re-renders the previous story at the
     // new size; the values come back canonical (clamped, defaulted) for the controls and the code.
@@ -485,21 +498,55 @@
     }
     current.values = JSON.parse(canonical);
     document.body.dataset.showing = current.story.id + " " + canonical;
+    // Before the held report: show() re-sends the last document, which may be of the args that
+    // failed since (a render failure after a document), and accepting it clears the failure.
+    const failure = state.failure;
     const held = current.heldDocument;
     current.heldDocument = null;
     if (held) acceptDocument(held);
+    settleFailure(failure, fresh);
   }
 
-  // Shows a document report of the current story in the panels, if it is for the args the page
-  // last asked for (play()); a report for any other args is a late one and is dropped.
+  // A failure stays on the stage only over the args that failed. Asked for them again (the story
+  // view re-rendered in another language, Reset to the same args), the page shows it again: the
+  // player reports nothing new for args it already failed. Asked for other args, it comes down. If
+  // those are the args of the last document, the stage draws that document (the player keeps the
+  // last good one after a failure, and reports nothing for args it last reported), so it counts as
+  // rendered. `fresh`: showStory() has put up its own overlay.
+  function settleFailure(failure, fresh) {
+    if (!failure) return;
+    const id = state.current.story.id;
+    if (failure.story === id && forShownArgs(failure)) {
+      showFailure(failure);
+      return;
+    }
+    state.failure = null;
+    delete document.body.dataset.failed;
+    if (fresh || failure.story !== id) return;
+    overlay(null);
+    const doc = state.lastDocument;
+    if (doc && forShownArgs(doc)) document.body.dataset.rendered = doc.story + " " + doc.args;
+  }
+
+  function showFailure(failure) {
+    state.failure = failure;
+    overlay(t("stage.failed", { message: failure.message }), true); // lint-ok: a translation key
+    document.body.dataset.failed = failure.story;
+  }
+
+  // Whether a report (document or failure) of the current story is for the args the page last
+  // asked for (play()); a report for any other args is a late one, and is dropped.
+  const forShownArgs = (report) => report.args === state.current.expectedArgs;
+
+  // Shows a document report of the current story in the panels, if it is for the shown args.
   function acceptDocument(doc) {
-    if (doc.args !== state.current.expectedArgs) return;
+    if (!forShownArgs(doc)) return;
     state.lastDocument = doc;
     overlay(null);
+    state.failure = null;
+    delete document.body.dataset.failed;
     $("docStats").textContent = t("stats", { bytes: doc.bytes.toLocaleString(), ops: doc.operations });
     const { component, story } = state.current;
-    const stageLabel = t("stage.label", { component: componentTitle(component), story: storyName(story) }); // lint-ok: a translation key
-    $("stage").setAttribute("aria-label", stageLabel); // lint-ok: a DOM attribute name, as everywhere in this file
     $("stageText").textContent = (doc.texts || []).length
       ? t("stage.text", { texts: doc.texts.join("; ") }) // lint-ok: a translation key
       : (I18n.plain(component) && I18n.plain(component).what) || I18n.story(story).description;
@@ -621,7 +668,7 @@
     }
     const rows = story.args.map(
       (a) =>
-        html`<tr><td class="name">${a.name}</td><td>${controlHtml(a, values[a.name])}</td><td class="doc">${a.doc || ""}</td></tr>`,
+        html`<tr><td class="name">${a.name}</td><td>${controlHtml(a, values[a.name])}</td><td class="doc">${I18n.argDoc(a)}</td></tr>`,
     );
     setHtml(
       body,
@@ -677,8 +724,11 @@
         // Canonical colours are #AARRGGBB; anything else (never expected) falls back to opaque black.
         const hex = /^#[0-9A-F]{8}$/i.test(String(v)) ? String(v).slice(1).toUpperCase() : "FF000000";
         const alpha = parseInt(hex.slice(0, 2), 16);
-        return html`<div class="control"><input type="color" data-arg="${n}" aria-label="${n} colour" value="#${hex.slice(2)}">
-          <label class="tool">alpha <input type="range" data-alpha="${n}" aria-label="${n} alpha" min="0" max="255" value="${alpha}" style="width:110px"></label>
+        const colourLabel = t("controls.colour", { name: n }); // lint-ok: a translation key
+        const alphaLabel = t("controls.alphaOf", { name: n }); // lint-ok: a translation key
+        const alphaText = t("controls.alpha"); // lint-ok: a translation key
+        return html`<div class="control"><input type="color" data-arg="${n}" aria-label="${colourLabel}" value="#${hex.slice(2)}">
+          <label class="tool">${alphaText} <input type="range" data-alpha="${n}" aria-label="${alphaLabel}" min="0" max="255" value="${alpha}" style="width:110px"></label>
           <output data-for="${n}">#${hex}</output></div>`;
       }
       case "choice":
@@ -1172,9 +1222,12 @@ dependencies {
     });
     window.addEventListener("rcstorybook:failure", (e) => {
       const f = JSON.parse(e.detail);
-      if (!state.current || f.story !== state.current.story.id) return;
-      overlay(t("stage.failed", { message: f.message }), true);
-      document.body.dataset.failed = f.story;
+      // The previous args (or story) failing late says nothing about the args shown now
+      // (ardmn/work#183). A failure is not held as a document is: the player reports one only from
+      // its own session (composing or rendering), after show() has returned; show()'s own one, for
+      // an id the catalog does not have, cannot name a story the page shows.
+      if (!state.current || f.story !== state.current.story.id || !forShownArgs(f)) return;
+      showFailure(f);
     });
   }
 
