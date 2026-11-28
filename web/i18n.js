@@ -56,7 +56,7 @@
     "stage.text": "Text on the stage: {texts}",
     "stage.toolbar": "Stage",
     "stage.region": "Stage: the story drawn by the Remote Compose player",
-    "stage.canvas": "Remote Compose player: interact with the story",
+    "stage.canvas": "Remote Compose player: interact with the story", // lint-ok: a translation key: each language dictionary names it once
     "stage.label": "Stage: {component}, {story}", // lint-ok: a translation key: each language dictionary names it once
     stats: "{bytes} bytes · {ops} ops",
     "controls.none": "This story has no args. Interact with it on the stage.",
@@ -64,7 +64,7 @@
     "controls.control": "Control",
     "controls.description": "Description",
     "controls.colour": "{name} colour",
-    "controls.alpha": "alpha",
+    "controls.alpha": "alpha", // lint-ok: a translation key: each language dictionary names it once
     "controls.alphaOf": "{name} alpha",
     "code.usage": "Usage with the current args",
     "code.source": "Story source · {file}",
@@ -149,10 +149,10 @@
     "top.theme": "Тёмная тема",
     "top.repo": "Исходники на GitHub",
     "top.lang": "English",
-    "top.menu": "Открыть навигацию",
-    "top.version": "Версия AndroidX API, с которой сверен каталог",
-    "nav.label": "Компоненты",
-    "nav.find": "Поиск компонентов",
+    "top.menu": "Открыть навигацию", // lint-ok: a translation key: each language dictionary names it once
+    "top.version": "Версия AndroidX API, с которой сверен каталог", // lint-ok: a translation key: each language dictionary names it once
+    "nav.label": "Компоненты", // lint-ok: a translation key: each language dictionary names it once
+    "nav.find": "Поиск компонентов", // lint-ok: a translation key: each language dictionary names it once
     "tool.viewport": "Размер",
     "tool.viewport.auto": "По умолчанию", // lint-ok: a translation key: each language dictionary names it once
     "tool.viewport.fill": "Во всю ширину",
@@ -186,18 +186,18 @@
     "stage.failed": "Эта story не собралась:\n{message}",
     "stage.crashed": "Плеер остановился: {message}\nОбновите страницу.",
     "stage.text": "Текст на сцене: {texts}",
-    "stage.toolbar": "Сцена",
-    "stage.region": "Сцена: story, нарисованная плеером Remote Compose",
-    "stage.canvas": "Плеер Remote Compose: взаимодействуйте со story",
+    "stage.toolbar": "Сцена", // lint-ok: a translation key: each language dictionary names it once
+    "stage.region": "Сцена: story, нарисованная плеером Remote Compose", // lint-ok: a translation key: each language dictionary names it once
+    "stage.canvas": "Плеер Remote Compose: взаимодействуйте со story", // lint-ok: a translation key: each language dictionary names it once
     "stage.label": "Сцена: {component}, {story}", // lint-ok: a translation key: each language dictionary names it once
     stats: "{bytes} байт · {ops} операций",
     "controls.none": "У этой story нет параметров. Взаимодействуйте с ней на сцене.",
     "controls.name": "Имя",
     "controls.control": "Значение",
     "controls.description": "Описание",
-    "controls.colour": "{name}: цвет",
-    "controls.alpha": "альфа",
-    "controls.alphaOf": "{name}: альфа",
+    "controls.colour": "{name}: цвет", // lint-ok: a translation key: each language dictionary names it once
+    "controls.alpha": "альфа", // lint-ok: a translation key: each language dictionary names it once
+    "controls.alphaOf": "{name}: альфа", // lint-ok: a translation key: each language dictionary names it once
     "code.usage": "Вызов с текущими значениями",
     "code.source": "Исходник story · {file}",
     "code.missing": "Исходника {fn} нет в data/sources.json.",

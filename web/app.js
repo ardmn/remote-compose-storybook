@@ -11,7 +11,7 @@
 // For tests, <body> carries data-showing ("<story> <args>": what the page last asked the player to
 // show) and data-rendered (the same for the last document the player made): the stage shows what
 // the page asked for when the two are equal. data-failed names a story that failed to compose the
-// args the page asked for; it goes once a document of the args it asks for next arrives.
+// args the page asked for; it goes when the page asks for other args or a document of them arrives.
 (function () {
   "use strict";
 
@@ -96,6 +96,9 @@
     componentByStory: new Map(),
     current: null, // { story, component, values }
     lastDocument: null,
+    // The failure report on the stage ({story, args, message}), until a document replaces it or the
+    // page asks for other args.
+    failure: null,
     actions: [],
     expanded: new Set(),
     tab: "controls",
@@ -195,10 +198,11 @@
     const label = () => {
       const canvas = findCanvas();
       if (!canvas) return;
-      if (canvas.getAttribute("role") !== "application") canvas.setAttribute("role", "application");
-      // In the page's language, again after the language changes (initLanguage calls this).
-      const name = t("stage.canvas");
-      if (canvas.getAttribute("aria-label") !== name) canvas.setAttribute("aria-label", name);
+      // The label in the page's language, again after the language changes (initLanguage calls this).
+      const wanted = { role: "application", "aria-label": t("stage.canvas") };
+      for (const [attr, value] of Object.entries(wanted)) {
+        if (canvas.getAttribute(attr) !== value) canvas.setAttribute(attr, value);
+      }
       if (observed !== canvas) {
         observed = canvas;
         // Compose sets the role again as it updates its canvas: keep it valid.
@@ -494,6 +498,33 @@
     const held = current.heldDocument;
     current.heldDocument = null;
     if (held) acceptDocument(held);
+    settleFailure();
+  }
+
+  // A failure stays on the stage only over the args that failed. Asked for them again (the story
+  // view re-rendered in another language), the page shows it again: the player reports nothing new
+  // for args it already failed. Asked for other args, it comes down; and if those are the args of
+  // the last document, the page shows that document again, as the player does: it keeps the last
+  // good document after a failure, and reports nothing for args it last reported.
+  function settleFailure() {
+    const failure = state.failure;
+    if (!failure) return;
+    if (failure.story === state.current.story.id && forShownArgs(failure)) {
+      showFailure(failure);
+      return;
+    }
+    state.failure = null;
+    delete document.body.dataset.failed;
+    // Another story: showStory() has put up its own overlay.
+    if (failure.story !== state.current.story.id) return;
+    overlay(null);
+    if (state.lastDocument && forShownArgs(state.lastDocument)) acceptDocument(state.lastDocument);
+  }
+
+  function showFailure(failure) {
+    state.failure = failure;
+    overlay(t("stage.failed", { message: failure.message }), true);
+    document.body.dataset.failed = failure.story;
   }
 
   // Whether a report (document or failure) of the current story is for the args the page last
@@ -505,6 +536,7 @@
     if (!forShownArgs(doc)) return;
     state.lastDocument = doc;
     overlay(null);
+    state.failure = null;
     delete document.body.dataset.failed;
     $("docStats").textContent = t("stats", { bytes: doc.bytes.toLocaleString(), ops: doc.operations });
     const { component, story } = state.current;
@@ -687,8 +719,9 @@
         // Canonical colours are #AARRGGBB; anything else (never expected) falls back to opaque black.
         const hex = /^#[0-9A-F]{8}$/i.test(String(v)) ? String(v).slice(1).toUpperCase() : "FF000000";
         const alpha = parseInt(hex.slice(0, 2), 16);
-        return html`<div class="control"><input type="color" data-arg="${n}" aria-label="${t("controls.colour", { name: n })}" value="#${hex.slice(2)}">
-          <label class="tool">${t("controls.alpha")} <input type="range" data-alpha="${n}" aria-label="${t("controls.alphaOf", { name: n })}" min="0" max="255" value="${alpha}" style="width:110px"></label>
+        const arg = { name: n };
+        return html`<div class="control"><input type="color" data-arg="${n}" aria-label="${t("controls.colour", arg)}" value="#${hex.slice(2)}">
+          <label class="tool">${t("controls.alpha")} <input type="range" data-alpha="${n}" aria-label="${t("controls.alphaOf", arg)}" min="0" max="255" value="${alpha}" style="width:110px"></label>
           <output data-for="${n}">#${hex}</output></div>`;
       }
       case "choice":
@@ -1184,11 +1217,10 @@ dependencies {
       const f = JSON.parse(e.detail);
       // The previous args (or story) failing late says nothing about the args shown now
       // (ardmn/work#183). A failure is not held as a document is: the player reports one only from
-      // its own composition, after show() has returned; show()'s own one, for an id the catalog
-      // does not have, cannot name a story the page shows.
+      // its own session (composing or rendering), after show() has returned; show()'s own one, for
+      // an id the catalog does not have, cannot name a story the page shows.
       if (!state.current || f.story !== state.current.story.id || !forShownArgs(f)) return;
-      overlay(t("stage.failed", { message: f.message }), true);
-      document.body.dataset.failed = f.story;
+      showFailure(f);
     });
   }
 

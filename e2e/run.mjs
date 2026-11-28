@@ -399,12 +399,32 @@ if (!only) {
   if ((await openStory("remote-box--layering")) !== "ok") fail("returning to the same story left it rendering");
   else console.log("  ok return to the same story");
 
-  // A late document for the shown story's other args (the player still finishing the previous
-  // args) changes nothing on the page; one for the args the page asked for is shown. Reports are
+  // Late reports for the shown story's other args (the player still finishing the previous args)
+  // change nothing on the page; reports for the args the page asked for are shown. Reports are
   // dispatched as the player dispatches them, and the listener runs inside dispatchEvent, so the
   // state read right after it is the state the report left: no waiting.
   {
     await openStory("remote-row--weights");
+    // Args the page never asked for: a report of the story's previous args.
+    const staleArgs = JSON.stringify({ firstWeight: "previous" });
+    // Dispatches a report of `type` for the shown story with `fields`, for `args` (null: the args
+    // the page asked for), and returns the stage's state right after.
+    const inject = (type, fields, args) =>
+      page.evaluate(
+        ([eventType, reportFields, reportArgs]) => {
+          const story = document.body.dataset.showing.split(" ")[0];
+          const args = reportArgs ?? document.body.dataset.showing.slice(story.length + 1);
+          const detail = JSON.stringify({ story, args, ...reportFields });
+          window.dispatchEvent(new CustomEvent("rcstorybook:" + eventType, { detail }));
+          const overlay = document.getElementById("stageOverlay");
+          return {
+            story,
+            failed: document.body.dataset.failed ?? null,
+            overlay: overlay.hidden ? null : overlay.textContent,
+          };
+        },
+        [type, fields, args],
+      );
     const panels = () =>
       page.evaluate(() => ({
         stats: document.getElementById("docStats").textContent,
@@ -412,84 +432,96 @@ if (!only) {
         stageText: document.getElementById("stageText").textContent,
         document: document.getElementById("document").textContent,
       }));
-    const deliver = (args) =>
-      page.evaluate((reportArgs) => {
-        const story = document.body.dataset.showing.split(" ")[0];
-        const report = {
-          story,
-          args: reportArgs ?? document.body.dataset.showing.slice(story.length + 1),
-          bytes: 987654,
-          operations: 4321,
-          structure: "INJECTED DOCUMENT",
-          diff: null,
-          base64: "",
-          texts: ["INJECTED TEXT"],
-          named: [],
-        };
-        window.dispatchEvent(new CustomEvent("rcstorybook:document", { detail: JSON.stringify(report) }));
-      }, args);
+    const injectedDocument = {
+      bytes: 987654,
+      operations: 4321,
+      structure: "INJECTED DOCUMENT",
+      diff: null,
+      base64: "",
+      texts: ["INJECTED TEXT"],
+      named: [],
+    };
     await page.click('[data-tab="document"]');
     const before = await panels();
-    await deliver(JSON.stringify({ firstWeight: "previous" }));
+    await inject("document", injectedDocument, staleArgs);
     const afterStale = await panels();
     const changed = Object.keys(before).filter((k) => before[k] !== afterStale[k]);
     if (changed.length) fail(`a document for the story's previous args changed ${changed.join(", ")}`);
     // The control: the same report with the args the page asked for reaches the panels.
-    await deliver(null);
+    await inject("document", injectedDocument, null);
     const afterCurrent = await panels();
     if (!afterCurrent.stats.includes("4321") || !afterCurrent.document.includes("INJECTED DOCUMENT"))
       fail(`a document for the requested args was not shown: ${JSON.stringify(afterCurrent)}`);
     if (!changed.length && afterCurrent.stats.includes("4321"))
       console.log("  ok a late document for old args is dropped");
     await page.click('[data-tab="controls"]');
-  }
 
-  // The same for a failure (ardmn/work#183): one for the story's previous args, reported after the
-  // page asked for new ones, leaves the stage as it is; one for the shown args puts the failure up,
-  // and the next args' document takes it down. No story fails on purpose, so the failure event is
-  // dispatched as the player dispatches it; the state is read right after, as above.
-  {
-    const fails = (args) =>
-      page.evaluate((reportArgs) => {
-        const story = document.body.dataset.showing.split(" ")[0];
-        const report = {
-          story,
-          args: reportArgs ?? document.body.dataset.showing.slice(story.length + 1),
-          message: "INJECTED FAILURE",
-        };
-        window.dispatchEvent(new CustomEvent("rcstorybook:failure", { detail: JSON.stringify(report) }));
-        const overlay = !document.getElementById("stageOverlay").hidden;
-        return { story, failed: document.body.dataset.failed ?? null, overlay };
-      }, args);
-    const stale = await fails(JSON.stringify({ firstWeight: "previous" }));
-    if (stale.failed !== null || stale.overlay)
+    // The same for a failure (ardmn/work#183). No story fails on purpose, so failures are
+    // injected too; while the player "fails", its documents are kept from the page (the player
+    // reports through window.dispatchEvent, wrapped here), so the page sees what it would see of a
+    // real failure.
+    const injectedFailure = { message: "INJECTED FAILURE" };
+    const stale = await inject("failure", injectedFailure, staleArgs);
+    if (stale.failed !== null || stale.overlay !== null)
       fail(`a failure of the story's previous args showed over the current ones: ${JSON.stringify(stale)}`);
-    // The control: the same failure for the args the page asked for shows.
-    const current = await fails(null);
-    if (current.failed !== current.story || !current.overlay)
-      fail(`a failure of the requested args did not show: ${JSON.stringify(current)}`);
-    // Recovery waits on the page's state: new args shown, their document rendered, no failure up.
+    const shownArgs = () => page.evaluate(() => document.body.dataset.showing);
+    const lastGood = await shownArgs();
     await page.evaluate(() => {
-      delete document.body.dataset.showing;
-      delete document.body.dataset.rendered;
+      const dispatch = window.dispatchEvent.bind(window);
+      window.dispatchEvent = (event) =>
+        window.e2eHoldDocuments && event.type === "rcstorybook:document" ? true : dispatch(event);
+      window.e2eHoldDocuments = true;
     });
+    // Waits until the page shows the failure (`failed`), or the stage with no failure, for the
+    // args data-showing names when `showing` is given.
+    const settled = (failed, showing) =>
+      page
+        .waitForFunction(
+          ([wantFailed, wantShowing]) => {
+            const { dataset } = document.body;
+            const overlay = document.getElementById("stageOverlay");
+            if (wantShowing && dataset.showing !== wantShowing) return false;
+            return wantFailed
+              ? dataset.failed === dataset.showing.split(" ")[0] &&
+                  !overlay.hidden &&
+                  overlay.textContent.includes("INJECTED FAILURE")
+              : dataset.failed === undefined && overlay.hidden && dataset.rendered === dataset.showing;
+          },
+          [failed, showing],
+          { timeout: 10000 },
+        )
+        .then(() => true)
+        .catch(() => false);
+    // New args fail: their failure shows.
     await page.locator('[data-arg="firstWeight"]').fill("3");
-    const recovered = await page
-      .waitForFunction(
-        () => {
-          const { showing, rendered, failed } = document.body.dataset;
-          return (
-            !!showing && rendered === showing && failed === undefined && document.getElementById("stageOverlay").hidden
-          );
-        },
-        null,
-        { timeout: 10000 },
-      )
-      .then(() => true)
-      .catch(() => false);
+    await page.waitForFunction((was) => document.body.dataset.showing !== was, lastGood, { timeout: 10000 });
+    const current = await inject("failure", injectedFailure, null);
+    if (current.failed !== current.story || current.overlay === null)
+      fail(`a failure of the requested args did not show: ${JSON.stringify(current)}`);
+    // Back to the args of the last document: the player still draws it and reports nothing.
+    await page.locator('[data-arg="firstWeight"]').fill("1");
+    const back = await settled(false, lastGood);
+    if (!back) fail("returning to the last document's args left the failure of other args up");
+    // The view re-rendered in the other language, and back, keeps the failure of the shown args.
+    await page.locator('[data-arg="firstWeight"]').fill("3");
+    await page.waitForFunction((was) => document.body.dataset.showing !== was, lastGood, { timeout: 10000 });
+    await inject("failure", injectedFailure, null);
+    // The language switch shows the story at the address's args, which follow a control change
+    // a moment later (syncUrl): wait for them.
+    await page.waitForFunction(() => location.hash.includes("firstWeight=3"), null, { timeout: 3000 });
+    await page.click("#langBtn");
+    const keptRu = await settled(true, null);
+    await page.click("#langBtn");
+    const keptEn = await settled(true, null);
+    if (!keptRu || !keptEn)
+      fail(`switching the language lost the failure of the shown args (ru ${keptRu}, en ${keptEn})`);
+    // The player recovers: the next args' document takes the failure down.
+    await page.evaluate(() => (window.e2eHoldDocuments = false));
+    await page.locator('[data-arg="firstWeight"]').fill("2");
+    const recovered = await settled(false, null);
     if (!recovered) fail("the next args' document left the failure of the previous ones up");
-    if (stale.failed === null && !stale.overlay && current.overlay && recovered)
-      console.log("  ok a late failure of old args is dropped; one of the shown args shows, then clears");
+    if (stale.failed === null && stale.overlay === null && current.overlay && back && keptRu && keptEn && recovered)
+      console.log("  ok failures: late ones dropped, shown ones kept across a language switch, cleared by other args");
   }
 
   // Args from a URL are clamped or defaulted, and the Code tab prints what the player draws.
@@ -711,21 +743,23 @@ if (only) {
 // title or placeholder in the page (the player's canvas included) is an English text the
 // dictionary translates, and the Controls tab describes args in Russian. Switching the language
 // relabels the canvas. Its own context: the page remembers the language it was opened in.
-if (!only) {
+// (The arg-doc check above fails the run when no story documents an arg.)
+const documented = stories.find((st) => st.args.some((a) => a.doc));
+if (!only && documented) {
   const ruContext = await browser.newContext({ viewport: { width: 1360, height: 1000 }, locale: "ru-RU" });
   const ruPage = await ruContext.newPage();
   await ruPage.goto(base + "?lang=ru");
   await ruPage.waitForFunction(() => !!window.rcStorybook, null, { timeout: 60000 });
-  const documented = stories.find((st) => st.args.some((a) => a.doc));
   const shown = await stageTools(ruPage, base + "?lang=ru").openStory(documented.id);
   if (shown !== "ok") fail(`?lang=ru ${documented.id}: ${shown}`);
   const { english, docs, wanted } = await ruPage.evaluate(() => {
     const { en, ru, argDocsRu } = window.RcI18n.keys;
-    const translated = new Set(
-      Object.keys(en)
-        .filter((k) => ru[k] !== en[k])
-        .map((k) => en[k]),
-    );
+    // The English texts the dictionary translates, as patterns: "{name} colour" matches any name.
+    const literal = (text) => text.replace(/[.*+?^$()|[\]\\]/g, "\\$&");
+    const translated = Object.keys(en)
+      .filter((k) => ru[k] !== en[k])
+      .map((k) => new RegExp("^" + literal(en[k]).replace(/\{\w+\}/g, ".+") + "$", "s"));
+    const isEnglish = (value) => value !== null && translated.some((re) => re.test(value));
     const all = [];
     const walk = (root) =>
       root.querySelectorAll("*").forEach((el) => {
@@ -735,7 +769,7 @@ if (!only) {
     walk(document);
     const english = all.flatMap((el) =>
       ["aria-label", "title", "placeholder"]
-        .filter((at) => translated.has(el.getAttribute(at)))
+        .filter((at) => isEnglish(el.getAttribute(at)))
         .map((at) => `${el.id || el.tagName.toLowerCase()} ${at}="${el.getAttribute(at)}"`),
     );
     const docs = [...document.querySelectorAll("#controls td.doc")].map((td) => td.textContent).filter(Boolean);

@@ -57,6 +57,9 @@ private const val OPAQUE = 0xFF000000L
 /** The page's event for a document report (web/app.js listens for it). */
 private const val DOCUMENT_EVENT = "rcstorybook:document"
 
+/** The page's event for an event the player raised. */
+private const val PLAYER_EVENT = "rcstorybook:event"
+
 /** The page's event for a story that failed to compose or render. */
 private const val FAILURE_EVENT = "rcstorybook:failure"
 
@@ -124,10 +127,13 @@ private var composedSelection: Selection? = null
 
 /**
  * The selection the remote content last started to compose, set from inside its composition rather
- * than a side effect: a composition that throws never runs its side effects. A failure the player
- * reports belongs to it, not to the selection the page has asked for since (ardmn/work#183): the
- * player calls the latest onFailure, so the stage's `current` there may already be the next one.
- * Not snapshot state, so writing it while composing invalidates nothing.
+ * than a side effect: a composition that throws never runs its side effects. A failure is labelled
+ * with it, not with the stage's `current`, which the player's latest onFailure already sees as the
+ * selection the page has asked for since (ardmn/work#183). A composition failure ends the session,
+ * so nothing composes before the host hears of it. A render failure leaves the session running: if
+ * the session composed the next selection before the host ran the report, the failure would carry
+ * that one; the player knows the key it failed at but does not pass it to onFailure. Not snapshot
+ * state, so writing it while composing invalidates nothing.
  */
 private var attemptedSelection: Selection? = null
 
@@ -278,7 +284,7 @@ private fun Stage() {
                 theme = if (config.dark) RcPlayerTheme.Dark else RcPlayerTheme.Light,
                 namedValues = hostValues,
                 onEvent = { event ->
-                    emit("rcstorybook:event", toJson(describe(current.story.id, event)))
+                    emit(PLAYER_EVENT, toJson(describe(current.story.id, event)))
                 },
                 typefaces = typefaces,
             )
@@ -292,9 +298,7 @@ private fun Stage() {
             theme = if (config.dark) RcPlayerTheme.Dark else RcPlayerTheme.Light,
             typefaces = typefaces,
             encodePng = ::encodePng,
-            onEvent = { event ->
-                emit("rcstorybook:event", toJson(describe(current.story.id, event)))
-            },
+            onEvent = { event -> emit(PLAYER_EVENT, toJson(describe(current.story.id, event))) },
             // The selection the remote content last composed, not this call's `current`: the
             // player reads its callback when it delivers a document, so a document of the previous
             // selection can reach the callback of this one.
