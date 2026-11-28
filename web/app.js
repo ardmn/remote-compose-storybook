@@ -194,10 +194,10 @@
     const label = () => {
       const canvas = findCanvas();
       if (!canvas) return;
-      if (canvas.getAttribute("role") !== "application") {
-        canvas.setAttribute("role", "application");
-        canvas.setAttribute("aria-label", "Remote Compose player: interact with the story");
-      }
+      if (canvas.getAttribute("role") !== "application") canvas.setAttribute("role", "application");
+      // In the page's language, again after the language changes (initLanguage calls this).
+      const name = t("stage.canvas");
+      if (canvas.getAttribute("aria-label") !== name) canvas.setAttribute("aria-label", name);
       if (observed !== canvas) {
         observed = canvas;
         // Compose sets the role again as it updates its canvas: keep it valid.
@@ -206,13 +206,18 @@
     };
     label();
     new MutationObserver(label).observe($("stage"), { childList: true, subtree: true });
+    relabelPlayerCanvas = label;
   }
+
+  // Labels the player's canvas again in the page's language; set once labelPlayerCanvas runs.
+  let relabelPlayerCanvas = () => {};
 
   function initLanguage() {
     I18n.apply(document);
     $("langBtn").addEventListener("click", () => {
       I18n.set(I18n.lang === "ru" ? "en" : "ru");
       I18n.apply(document);
+      relabelPlayerCanvas();
       if (state.catalog) {
         const current = state.current;
         if (current) state.current = null; // re-render the story view in the new language
@@ -621,7 +626,7 @@
     }
     const rows = story.args.map(
       (a) =>
-        html`<tr><td class="name">${a.name}</td><td>${controlHtml(a, values[a.name])}</td><td class="doc">${a.doc || ""}</td></tr>`,
+        html`<tr><td class="name">${a.name}</td><td>${controlHtml(a, values[a.name])}</td><td class="doc">${I18n.argDoc(a)}</td></tr>`,
     );
     setHtml(
       body,
@@ -677,8 +682,8 @@
         // Canonical colours are #AARRGGBB; anything else (never expected) falls back to opaque black.
         const hex = /^#[0-9A-F]{8}$/i.test(String(v)) ? String(v).slice(1).toUpperCase() : "FF000000";
         const alpha = parseInt(hex.slice(0, 2), 16);
-        return html`<div class="control"><input type="color" data-arg="${n}" aria-label="${n} colour" value="#${hex.slice(2)}">
-          <label class="tool">alpha <input type="range" data-alpha="${n}" aria-label="${n} alpha" min="0" max="255" value="${alpha}" style="width:110px"></label>
+        return html`<div class="control"><input type="color" data-arg="${n}" aria-label="${t("controls.colour", { name: n })}" value="#${hex.slice(2)}">
+          <label class="tool">${t("controls.alpha")} <input type="range" data-alpha="${n}" aria-label="${t("controls.alphaOf", { name: n })}" min="0" max="255" value="${alpha}" style="width:110px"></label>
           <output data-for="${n}">#${hex}</output></div>`;
       }
       case "choice":

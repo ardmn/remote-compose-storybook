@@ -17,6 +17,10 @@
     "top.theme": "Toggle dark theme",
     "top.repo": "Source on GitHub",
     "top.lang": "Русский",
+    "top.menu": "Open navigation",
+    "top.version": "AndroidX API the catalog is checked against",
+    "nav.label": "Components",
+    "nav.find": "Find components",
     "tool.viewport": "Viewport",
     "tool.viewport.auto": "Story default",
     "tool.viewport.fill": "Fill",
@@ -50,12 +54,18 @@
     "stage.failed": "This story failed to compose:\n{message}",
     "stage.crashed": "The player stopped: {message}\nReload the page to continue.",
     "stage.text": "Text on the stage: {texts}",
+    "stage.toolbar": "Stage",
+    "stage.region": "Stage: the story drawn by the Remote Compose player",
+    "stage.canvas": "Remote Compose player: interact with the story",
     "stage.label": "Stage: {component}, {story}", // lint-ok: a translation key: each language dictionary names it once
     stats: "{bytes} bytes · {ops} ops",
     "controls.none": "This story has no args. Interact with it on the stage.",
     "controls.name": "Name",
     "controls.control": "Control",
     "controls.description": "Description",
+    "controls.colour": "{name} colour",
+    "controls.alpha": "alpha",
+    "controls.alphaOf": "{name} alpha",
     "code.usage": "Usage with the current args",
     "code.source": "Story source · {file}",
     "code.missing": "Source for {fn} is missing from data/sources.json.",
@@ -139,6 +149,10 @@
     "top.theme": "Тёмная тема",
     "top.repo": "Исходники на GitHub",
     "top.lang": "English",
+    "top.menu": "Открыть навигацию",
+    "top.version": "Версия AndroidX API, с которой сверен каталог",
+    "nav.label": "Компоненты",
+    "nav.find": "Поиск компонентов",
     "tool.viewport": "Размер",
     "tool.viewport.auto": "По умолчанию", // lint-ok: a translation key: each language dictionary names it once
     "tool.viewport.fill": "Во всю ширину",
@@ -172,12 +186,18 @@
     "stage.failed": "Эта story не собралась:\n{message}",
     "stage.crashed": "Плеер остановился: {message}\nОбновите страницу.",
     "stage.text": "Текст на сцене: {texts}",
+    "stage.toolbar": "Сцена",
+    "stage.region": "Сцена: story, нарисованная плеером Remote Compose",
+    "stage.canvas": "Плеер Remote Compose: взаимодействуйте со story",
     "stage.label": "Сцена: {component}, {story}", // lint-ok: a translation key: each language dictionary names it once
     stats: "{bytes} байт · {ops} операций",
     "controls.none": "У этой story нет параметров. Взаимодействуйте с ней на сцене.",
     "controls.name": "Имя",
     "controls.control": "Значение",
     "controls.description": "Описание",
+    "controls.colour": "{name}: цвет",
+    "controls.alpha": "альфа",
+    "controls.alphaOf": "{name}: альфа",
     "code.usage": "Вызов с текущими значениями",
     "code.source": "Исходник story · {file}",
     "code.missing": "Исходника {fn} нет в data/sources.json.",
@@ -554,6 +574,17 @@
       "Копия цветовой схемы по умолчанию с заменёнными основными ролями, набор форм и схема анимации на тексте, карточке с заголовком, полосе прогресса, предупреждении и кнопке. Схема анимации задаёт пружины анимированных компонентов (например, нажатие в группе кнопок), поэтому на неподвижном экране изменений не видно." +
         NO_PRESS_FEEDBACK_SHORT,
     ],
+  };
+
+  // An arg's description in Russian, by its English text (the catalog's `doc`, which several
+  // stories share). e2e/run.mjs fails when a doc in the catalog has no entry here, so a changed
+  // English text (or a constant inside it) cannot leave a stale translation behind.
+  const argDocsRu = {
+    "A RemoteShapes size; cards default to large.": "Размер из RemoteShapes; у карточек по умолчанию large.",
+    "All sides, in dp; RemoteCardDefaults.ContentPadding is 12.":
+      "Со всех сторон, в dp; RemoteCardDefaults.ContentPadding равен 12.",
+    "In dp; RemoteCardDefaults.OutlinedBorderSize is 1.": "В dp; RemoteCardDefaults.OutlinedBorderSize равен 1.",
+    "0-based; the story clamps it to pageCount - 1.": "Отсчёт с 0; story ограничивает его значением pageCount - 1.",
   };
 
   const plainRu = {
@@ -1163,6 +1194,10 @@
     storyNames(story) {
       return [story.name, storiesRu[story.id]?.[0]].filter(Boolean);
     },
+    // An arg's description in the current language ("" when it has none).
+    argDoc(arg) {
+      return (I18n.lang === "ru" && argDocsRu[arg.doc]) || arg.doc || "";
+    },
     // The story's name and description in the current language: {name, description}.
     story(story) {
       const ru = I18n.lang === "ru" && storiesRu[story.id];
@@ -1192,7 +1227,7 @@
         });
       }
     },
-    keys: { en, ru, plainRu, categoriesRu, storiesRu, componentsRu },
+    keys: { en, ru, plainRu, categoriesRu, storiesRu, componentsRu, argDocsRu },
   };
   document.documentElement.lang = I18n.lang;
   window.RcI18n = I18n;

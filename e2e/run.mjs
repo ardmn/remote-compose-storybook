@@ -78,6 +78,17 @@ console.log(`${catalog.components.length} components, ${stories.length} stories 
   if (missing.length || extra.length)
     fail(`web/i18n.js storiesRu: missing ${missing.join(", ") || "none"}; not a story ${extra.join(", ") || "none"}`);
 }
+// Every arg description has its Russian text (web/i18n.js argDocsRu, by the English text), and
+// nothing is translated that no arg says.
+{
+  const translated = await page.evaluate(() => Object.keys(window.RcI18n.keys.argDocsRu));
+  const docs = new Set(stories.flatMap((s) => s.args.map((a) => a.doc)).filter(Boolean));
+  if (!docs.size) fail("no arg has a description: the Russian arg-doc check checks nothing");
+  const missing = [...docs].filter((d) => !translated.includes(d));
+  const extra = translated.filter((d) => !docs.has(d));
+  if (missing.length || extra.length)
+    fail(`web/i18n.js argDocsRu: missing ${missing.join(" | ") || "none"}; no arg says ${extra.join(" | ") || "none"}`);
+}
 // Every component has its Russian description (and a Russian title where its title is prose).
 // Component titles by language, for the static pages below.
 const componentsRu = await page.evaluate(() => window.RcI18n.keys.componentsRu);
@@ -646,6 +657,58 @@ if (only) {
   if (ru[0] !== "?lang=ru" || ru[1] !== `#/story/${s.id}` || ru[2] !== "ru") fail(`?play led to ${ru.join(" ")}`);
   else console.log("  ok ?play opens the story, in the page's language");
   await page.evaluate(() => localStorage.removeItem("rcsb-lang"));
+}
+
+// The Russian page names everything a screen reader reads in Russian (ardmn/work#182): no label,
+// title or placeholder in the page (the player's canvas included) is an English text the
+// dictionary translates, and the Controls tab describes args in Russian. Switching the language
+// relabels the canvas. Its own context: the page remembers the language it was opened in.
+if (!only) {
+  const ruContext = await browser.newContext({ viewport: { width: 1360, height: 1000 }, locale: "ru-RU" });
+  const ruPage = await ruContext.newPage();
+  await ruPage.goto(base + "?lang=ru");
+  await ruPage.waitForFunction(() => !!window.rcStorybook, null, { timeout: 60000 });
+  const documented = stories.find((st) => st.args.some((a) => a.doc));
+  const shown = await stageTools(ruPage, base + "?lang=ru").openStory(documented.id);
+  if (shown !== "ok") fail(`?lang=ru ${documented.id}: ${shown}`);
+  const { english, docs, wanted } = await ruPage.evaluate(() => {
+    const { en, ru, argDocsRu } = window.RcI18n.keys;
+    const translated = new Set(
+      Object.keys(en)
+        .filter((k) => ru[k] !== en[k])
+        .map((k) => en[k]),
+    );
+    const all = [];
+    const walk = (root) =>
+      root.querySelectorAll("*").forEach((el) => {
+        all.push(el);
+        if (el.shadowRoot) walk(el.shadowRoot);
+      });
+    walk(document);
+    const english = all.flatMap((el) =>
+      ["aria-label", "title", "placeholder"]
+        .filter((at) => translated.has(el.getAttribute(at)))
+        .map((at) => `${el.id || el.tagName.toLowerCase()} ${at}="${el.getAttribute(at)}"`),
+    );
+    const docs = [...document.querySelectorAll("#controls td.doc")].map((td) => td.textContent).filter(Boolean);
+    return { english, docs, wanted: Object.values(argDocsRu) };
+  });
+  if (english.length) fail(`?lang=ru: English left: ${english.join("; ")}`);
+  if (!docs.length || docs.some((d) => !wanted.includes(d)))
+    fail(`?lang=ru ${documented.id}: arg descriptions ${JSON.stringify(docs)}`);
+  await ruPage.click("#langBtn");
+  const canvasLabel = await ruPage.evaluate(() => {
+    for (const el of document.querySelectorAll("#stage, #stage *")) {
+      const canvas = (el.shadowRoot || el).querySelector("canvas");
+      if (canvas) return canvas.getAttribute("aria-label");
+    }
+    return null;
+  });
+  const wantCanvas = await ruPage.evaluate(() => window.RcI18n.keys.en["stage.canvas"]);
+  if (canvasLabel !== wantCanvas) fail(`after switching to English the canvas is labelled ${canvasLabel}`);
+  if (!english.length && docs.length && canvasLabel === wantCanvas)
+    console.log(`  ok Russian labels and arg descriptions (${documented.id}), the canvas relabelled in English`);
+  await ruContext.close();
 }
 
 await browser.close();
