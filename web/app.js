@@ -464,11 +464,42 @@
 
   // Sends the current story with `values` to the player; the values come back canonical (clamped,
   // defaulted) for the controls and the code. `fresh`: the page has just switched to this story.
+  //
+  // Only a document of exactly these args reaches the panels (acceptDocument): the player may still
+  // finish the previous args after this. show() answers with the canonical args, but it can re-send
+  // the story's last report before it returns; such a report is held until the answer is known.
   function play(values, fresh) {
-    const id = state.current.story.id;
-    const canonical = window.rcStorybook.show(id, values, fresh);
-    state.current.values = JSON.parse(canonical);
-    document.body.dataset.showing = id + " " + canonical;
+    const current = state.current;
+    current.expectedArgs = null;
+    current.heldDocument = null;
+    const canonical = window.rcStorybook.show(current.story.id, values, fresh);
+    current.expectedArgs = canonical;
+    current.values = JSON.parse(canonical);
+    document.body.dataset.showing = current.story.id + " " + canonical;
+    const held = current.heldDocument;
+    current.heldDocument = null;
+    if (held) acceptDocument(held);
+  }
+
+  // Shows a document report of the current story in the panels, if it is for the args the page
+  // last asked for (play()); a report for any other args is a late one and is dropped.
+  function acceptDocument(doc) {
+    if (doc.args !== state.current.expectedArgs) return;
+    state.lastDocument = doc;
+    overlay(null);
+    $("docStats").textContent = t("stats", { bytes: doc.bytes.toLocaleString(), ops: doc.operations });
+    const { component, story } = state.current;
+    $("stage").setAttribute("aria-label", `Stage: ${component.title}, ${storyName(story)}`); // lint-ok: a DOM attribute name, as everywhere in this file
+    $("stageText").textContent = (doc.texts || []).length
+      ? t("stage.text", { texts: doc.texts.join("; ") })
+      : (I18n.plain(component) && I18n.plain(component).what) || I18n.story(story).description;
+    $("downloadRc").disabled = false;
+    renderDocument();
+    renderChanges();
+    renderHostValues();
+    $("hostState").textContent = "";
+    if (doc.diff && state.tab !== "changes") $("changesDot").hidden = false;
+    document.body.dataset.rendered = doc.story + " " + doc.args;
   }
 
   function sendStage() {
@@ -1114,22 +1145,11 @@ dependencies {
 
     window.addEventListener("rcstorybook:document", (e) => {
       const doc = JSON.parse(e.detail);
-      if (!state.current || doc.story !== state.current.story.id) return;
-      state.lastDocument = doc;
-      overlay(null);
-      $("docStats").textContent = t("stats", { bytes: doc.bytes.toLocaleString(), ops: doc.operations });
-      const { component, story } = state.current;
-      $("stage").setAttribute("aria-label", `Stage: ${component.title}, ${storyName(story)}`); // lint-ok: a DOM attribute name, as everywhere in this file
-      $("stageText").textContent = (doc.texts || []).length
-        ? t("stage.text", { texts: doc.texts.join("; ") })
-        : (I18n.plain(component) && I18n.plain(component).what) || I18n.story(story).description;
-      $("downloadRc").disabled = false;
-      renderDocument();
-      renderChanges();
-      renderHostValues();
-      $("hostState").textContent = "";
-      if (doc.diff && state.tab !== "changes") $("changesDot").hidden = false;
-      document.body.dataset.rendered = doc.story + " " + doc.args;
+      const current = state.current;
+      if (!current || doc.story !== current.story.id) return;
+      // Inside show(): which args it settles on is not known yet (play() applies it after).
+      if (current.expectedArgs === null) current.heldDocument = doc;
+      else acceptDocument(doc);
     });
     window.addEventListener("rcstorybook:event", (e) => {
       const ev = JSON.parse(e.detail);

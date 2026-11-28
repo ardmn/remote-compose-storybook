@@ -370,6 +370,51 @@ if (!only) {
   if ((await openStory("remote-box--layering")) !== "ok") fail("returning to the same story left it rendering");
   else console.log("  ok return to the same story");
 
+  // A late document for the shown story's other args (the player still finishing the previous
+  // args) changes nothing on the page; one for the args the page asked for is shown. Reports are
+  // dispatched as the player dispatches them, and the listener runs inside dispatchEvent, so the
+  // state read right after it is the state the report left: no waiting.
+  {
+    await openStory("remote-row--weights");
+    const panels = () =>
+      page.evaluate(() => ({
+        stats: document.getElementById("docStats").textContent,
+        rendered: document.body.dataset.rendered,
+        stageText: document.getElementById("stageText").textContent,
+        document: document.getElementById("document").textContent,
+      }));
+    const deliver = (args) =>
+      page.evaluate((reportArgs) => {
+        const story = document.body.dataset.showing.split(" ")[0];
+        const report = {
+          story,
+          args: reportArgs ?? document.body.dataset.showing.slice(story.length + 1),
+          bytes: 987654,
+          operations: 4321,
+          structure: "INJECTED DOCUMENT",
+          diff: null,
+          base64: "",
+          texts: ["INJECTED TEXT"],
+          named: [],
+        };
+        window.dispatchEvent(new CustomEvent("rcstorybook:document", { detail: JSON.stringify(report) }));
+      }, args);
+    await page.click('[data-tab="document"]');
+    const before = await panels();
+    await deliver(JSON.stringify({ firstWeight: "previous" }));
+    const afterStale = await panels();
+    const changed = Object.keys(before).filter((k) => before[k] !== afterStale[k]);
+    if (changed.length) fail(`a document for the story's previous args changed ${changed.join(", ")}`);
+    // The control: the same report with the args the page asked for reaches the panels.
+    await deliver(null);
+    const afterCurrent = await panels();
+    if (!afterCurrent.stats.includes("4321") || !afterCurrent.document.includes("INJECTED DOCUMENT"))
+      fail(`a document for the requested args was not shown: ${JSON.stringify(afterCurrent)}`);
+    if (!changed.length && afterCurrent.stats.includes("4321"))
+      console.log("  ok a late document for old args is dropped");
+    await page.click('[data-tab="controls"]');
+  }
+
   // Args from a URL are clamped or defaulted, and the Code tab prints what the player draws.
   await openStory("remote-box--content-alignment", "?boxSize=99999&childSize=abc&contentAlignment=Bogus");
   const usage = await page.textContent("#code pre");

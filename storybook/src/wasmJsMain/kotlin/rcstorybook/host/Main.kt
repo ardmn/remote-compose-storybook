@@ -334,7 +334,8 @@ private fun report(shown: Selection, document: RcDocument) {
                 },
         )
     lastReports[story.id] = report
-    if (story == selection?.story) hostDocument = bytes
+    // Host values replay the document of the args shown now, never a late one of earlier args.
+    if (shown == selection) hostDocument = bytes
     emit(DOCUMENT_EVENT, toJson(report))
 }
 
