@@ -299,6 +299,10 @@ private fun Stage() {
 
 @OptIn(ExperimentalEncodingApi::class)
 private fun report(shown: Selection, document: RcDocument) {
+    // A late document of a selection the page has moved on from: the page drops it, and it must
+    // not become the last report either, which show() re-sends, reportSameDocument() relabels with
+    // the current args, and the Changes tab diffs against.
+    if (shown != selection) return
     val story = shown.story
     val bytes = RcDocumentCodec.encode(document)
     val lines = document.structureLines()
@@ -334,8 +338,7 @@ private fun report(shown: Selection, document: RcDocument) {
                 },
         )
     lastReports[story.id] = report
-    // Host values replay the document of the args shown now, never a late one of earlier args.
-    if (shown == selection) hostDocument = bytes
+    hostDocument = bytes
     emit(DOCUMENT_EVENT, toJson(report))
 }
 
@@ -346,14 +349,13 @@ private fun report(shown: Selection, document: RcDocument) {
 @OptIn(ExperimentalEncodingApi::class)
 private fun reportSameDocument(shown: Selection) {
     val id = shown.story.id
-    val last = lastReports[id] ?: return
-    if (last[REPORT_ARGS] == shown.canonicalArgs) return
+    val last = lastReports[id]
+    if (shown != selection || last == null || last[REPORT_ARGS] == shown.canonicalArgs) return
     val report = last + mapOf(REPORT_ARGS to shown.canonicalArgs, REPORT_DIFF to null)
     lastReports[id] = report
     // show() dropped the replay document for the new args; it is this same document, so host
     // values set from now on replay it, as they do after a new one.
-    if (shown == selection)
-        (last[REPORT_BASE64] as? String)?.let { hostDocument = Base64.decode(it) }
+    (last[REPORT_BASE64] as? String)?.let { hostDocument = Base64.decode(it) }
     emit(DOCUMENT_EVENT, toJson(report))
 }
 

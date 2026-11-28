@@ -476,8 +476,13 @@
     const current = state.current;
     current.expectedArgs = null;
     current.heldDocument = null;
-    const canonical = window.rcStorybook.show(current.story.id, values, fresh);
-    current.expectedArgs = canonical;
+    let canonical;
+    try {
+      canonical = window.rcStorybook.show(current.story.id, values, fresh);
+    } finally {
+      // If show() threw, no report is held for ever: "" matches no report's args.
+      current.expectedArgs = canonical ?? "";
+    }
     current.values = JSON.parse(canonical);
     document.body.dataset.showing = current.story.id + " " + canonical;
     const held = current.heldDocument;
