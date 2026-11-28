@@ -498,10 +498,10 @@
     overlay(null);
     $("docStats").textContent = t("stats", { bytes: doc.bytes.toLocaleString(), ops: doc.operations });
     const { component, story } = state.current;
-    const stageLabel = t("stage.label", { component: componentTitle(component), story: storyName(story) });
+    const stageLabel = t("stage.label", { component: componentTitle(component), story: storyName(story) }); // lint-ok: a translation key
     $("stage").setAttribute("aria-label", stageLabel); // lint-ok: a DOM attribute name, as everywhere in this file
     $("stageText").textContent = (doc.texts || []).length
-      ? t("stage.text", { texts: doc.texts.join("; ") })
+      ? t("stage.text", { texts: doc.texts.join("; ") }) // lint-ok: a translation key
       : (I18n.plain(component) && I18n.plain(component).what) || I18n.story(story).description;
     $("downloadRc").disabled = false;
     renderDocument();
