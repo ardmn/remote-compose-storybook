@@ -17,10 +17,10 @@
     "top.theme": "Toggle dark theme",
     "top.repo": "Source on GitHub",
     "top.lang": "Русский",
-    "top.menu": "Open navigation",
-    "top.version": "AndroidX API the catalog is checked against",
-    "nav.label": "Components",
-    "nav.find": "Find components",
+    "top.menu": "Open navigation", // lint-ok: a translation key: each language dictionary names it once
+    "top.version": "AndroidX API the catalog is checked against", // lint-ok: a translation key: each language dictionary names it once
+    "nav.label": "Components", // lint-ok: a translation key: each language dictionary names it once
+    "nav.find": "Find components", // lint-ok: a translation key: each language dictionary names it once
     "tool.viewport": "Viewport",
     "tool.viewport.auto": "Story default",
     "tool.viewport.fill": "Fill",
@@ -54,8 +54,8 @@
     "stage.failed": "This story failed to compose:\n{message}",
     "stage.crashed": "The player stopped: {message}\nReload the page to continue.",
     "stage.text": "Text on the stage: {texts}",
-    "stage.toolbar": "Stage",
-    "stage.region": "Stage: the story drawn by the Remote Compose player",
+    "stage.toolbar": "Stage", // lint-ok: a translation key: each language dictionary names it once
+    "stage.region": "Stage: the story drawn by the Remote Compose player", // lint-ok: a translation key: each language dictionary names it once
     "stage.canvas": "Remote Compose player: interact with the story", // lint-ok: a translation key: each language dictionary names it once
     "stage.label": "Stage: {component}, {story}", // lint-ok: a translation key: each language dictionary names it once
     stats: "{bytes} bytes · {ops} ops",
@@ -63,9 +63,9 @@
     "controls.name": "Name",
     "controls.control": "Control",
     "controls.description": "Description",
-    "controls.colour": "{name} colour",
+    "controls.colour": "{name} colour", // lint-ok: a translation key: each language dictionary names it once
     "controls.alpha": "alpha", // lint-ok: a translation key: each language dictionary names it once
-    "controls.alphaOf": "{name} alpha",
+    "controls.alphaOf": "{name} alpha", // lint-ok: a translation key: each language dictionary names it once
     "code.usage": "Usage with the current args",
     "code.source": "Story source · {file}",
     "code.missing": "Source for {fn} is missing from data/sources.json.",

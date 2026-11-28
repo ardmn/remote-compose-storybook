@@ -199,7 +199,7 @@
       const canvas = findCanvas();
       if (!canvas) return;
       // The label in the page's language, again after the language changes (initLanguage calls this).
-      const wanted = { role: "application", "aria-label": t("stage.canvas") };
+      const wanted = { role: "application", "aria-label": t("stage.canvas") }; // lint-ok: a DOM attribute name and a translation key
       for (const [attr, value] of Object.entries(wanted)) {
         if (canvas.getAttribute(attr) !== value) canvas.setAttribute(attr, value);
       }
@@ -523,7 +523,7 @@
 
   function showFailure(failure) {
     state.failure = failure;
-    overlay(t("stage.failed", { message: failure.message }), true);
+    overlay(t("stage.failed", { message: failure.message }), true); // lint-ok: a translation key
     document.body.dataset.failed = failure.story;
   }
 
@@ -719,9 +719,11 @@
         // Canonical colours are #AARRGGBB; anything else (never expected) falls back to opaque black.
         const hex = /^#[0-9A-F]{8}$/i.test(String(v)) ? String(v).slice(1).toUpperCase() : "FF000000";
         const alpha = parseInt(hex.slice(0, 2), 16);
-        const arg = { name: n };
-        return html`<div class="control"><input type="color" data-arg="${n}" aria-label="${t("controls.colour", arg)}" value="#${hex.slice(2)}">
-          <label class="tool">${t("controls.alpha")} <input type="range" data-alpha="${n}" aria-label="${t("controls.alphaOf", arg)}" min="0" max="255" value="${alpha}" style="width:110px"></label>
+        const colourLabel = t("controls.colour", { name: n }); // lint-ok: a translation key
+        const alphaLabel = t("controls.alphaOf", { name: n }); // lint-ok: a translation key
+        const alphaText = t("controls.alpha"); // lint-ok: a translation key
+        return html`<div class="control"><input type="color" data-arg="${n}" aria-label="${colourLabel}" value="#${hex.slice(2)}">
+          <label class="tool">${alphaText} <input type="range" data-alpha="${n}" aria-label="${alphaLabel}" min="0" max="255" value="${alpha}" style="width:110px"></label>
           <output data-for="${n}">#${hex}</output></div>`;
       }
       case "choice":
