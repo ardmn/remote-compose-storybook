@@ -447,6 +447,9 @@
     // eslint-disable-next-line no-restricted-syntax -- how is I18n.how(): bundled markup from i18n.js
     setHtml($("storyHow"), how ? html`<summary>${t("how.title")}</summary>${raw(how)}` : html``);
     document.title = componentTitle(component) + " · " + words.name + " — Remote Compose Storybook";
+    // The stage names its story (index.html's generic label is for before any story is shown).
+    const stageLabel = t("stage.label", { component: componentTitle(component), story: words.name }); // lint-ok: a translation key
+    $("stage").setAttribute("aria-label", stageLabel); // lint-ok: a DOM attribute name, as everywhere in this file
     sizeStage();
     // Stage and story go to the player together, so it never re-renders the previous story at the
     // new size; the values come back canonical (clamped, defaulted) for the controls and the code.
@@ -495,30 +498,34 @@
     }
     current.values = JSON.parse(canonical);
     document.body.dataset.showing = current.story.id + " " + canonical;
+    // Before the held report: show() re-sends the last document, which may be of the args that
+    // failed since (a render failure after a document), and accepting it clears the failure.
+    const failure = state.failure;
     const held = current.heldDocument;
     current.heldDocument = null;
     if (held) acceptDocument(held);
-    settleFailure();
+    settleFailure(failure, fresh);
   }
 
   // A failure stays on the stage only over the args that failed. Asked for them again (the story
-  // view re-rendered in another language), the page shows it again: the player reports nothing new
-  // for args it already failed. Asked for other args, it comes down; and if those are the args of
-  // the last document, the page shows that document again, as the player does: it keeps the last
-  // good document after a failure, and reports nothing for args it last reported.
-  function settleFailure() {
-    const failure = state.failure;
+  // view re-rendered in another language, Reset to the same args), the page shows it again: the
+  // player reports nothing new for args it already failed. Asked for other args, it comes down. If
+  // those are the args of the last document, the stage draws that document (the player keeps the
+  // last good one after a failure, and reports nothing for args it last reported), so it counts as
+  // rendered. `fresh`: showStory() has put up its own overlay.
+  function settleFailure(failure, fresh) {
     if (!failure) return;
-    if (failure.story === state.current.story.id && forShownArgs(failure)) {
+    const id = state.current.story.id;
+    if (failure.story === id && forShownArgs(failure)) {
       showFailure(failure);
       return;
     }
     state.failure = null;
     delete document.body.dataset.failed;
-    // Another story: showStory() has put up its own overlay.
-    if (failure.story !== state.current.story.id) return;
+    if (fresh || failure.story !== id) return;
     overlay(null);
-    if (state.lastDocument && forShownArgs(state.lastDocument)) acceptDocument(state.lastDocument);
+    const doc = state.lastDocument;
+    if (doc && forShownArgs(doc)) document.body.dataset.rendered = doc.story + " " + doc.args;
   }
 
   function showFailure(failure) {
@@ -540,8 +547,6 @@
     delete document.body.dataset.failed;
     $("docStats").textContent = t("stats", { bytes: doc.bytes.toLocaleString(), ops: doc.operations });
     const { component, story } = state.current;
-    const stageLabel = t("stage.label", { component: componentTitle(component), story: storyName(story) }); // lint-ok: a translation key
-    $("stage").setAttribute("aria-label", stageLabel); // lint-ok: a DOM attribute name, as everywhere in this file
     $("stageText").textContent = (doc.texts || []).length
       ? t("stage.text", { texts: doc.texts.join("; ") }) // lint-ok: a translation key
       : (I18n.plain(component) && I18n.plain(component).what) || I18n.story(story).description;

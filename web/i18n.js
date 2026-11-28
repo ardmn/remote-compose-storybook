@@ -1196,7 +1196,7 @@
     },
     // An arg's description in the current language ("" when it has none).
     argDoc(arg) {
-      return (I18n.lang === "ru" && argDocsRu[arg.doc]) || arg.doc || "";
+      return (I18n.lang === "ru" && Object.hasOwn(argDocsRu, arg.doc) && argDocsRu[arg.doc]) || arg.doc || "";
     },
     // The story's name and description in the current language: {name, description}.
     story(story) {

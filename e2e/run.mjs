@@ -466,10 +466,15 @@ if (!only) {
       fail(`a failure of the story's previous args showed over the current ones: ${JSON.stringify(stale)}`);
     const shownArgs = () => page.evaluate(() => document.body.dataset.showing);
     const lastGood = await shownArgs();
+    // The args shown now are the story's defaults (openStory above passed none).
+    const weights = stories.find((st) => st.id === "remote-row--weights");
+    const defaultWeight = String(weights.args.find((a) => a.name === "firstWeight").default);
     await page.evaluate(() => {
-      const dispatch = window.dispatchEvent.bind(window);
+      window.e2eDispatch = window.dispatchEvent;
       window.dispatchEvent = (event) =>
-        window.e2eHoldDocuments && event.type === "rcstorybook:document" ? true : dispatch(event);
+        window.e2eHoldDocuments && event.type === "rcstorybook:document"
+          ? true
+          : window.e2eDispatch.call(window, event);
       window.e2eHoldDocuments = true;
     });
     // Waits until the page shows the failure (`failed`), or the stage with no failure, for the
@@ -499,7 +504,7 @@ if (!only) {
     if (current.failed !== current.story || current.overlay === null)
       fail(`a failure of the requested args did not show: ${JSON.stringify(current)}`);
     // Back to the args of the last document: the player still draws it and reports nothing.
-    await page.locator('[data-arg="firstWeight"]').fill("1");
+    await page.locator('[data-arg="firstWeight"]').fill(defaultWeight);
     const back = await settled(false, lastGood);
     if (!back) fail("returning to the last document's args left the failure of other args up");
     // The view re-rendered in the other language, and back, keeps the failure of the shown args.
@@ -520,7 +525,47 @@ if (!only) {
     await page.locator('[data-arg="firstWeight"]').fill("2");
     const recovered = await settled(false, null);
     if (!recovered) fail("the next args' document left the failure of the previous ones up");
-    if (stale.failed === null && stale.overlay === null && current.overlay && back && keptRu && keptEn && recovered)
+    // A render failure after the shown args' document: the language switch re-sends that document
+    // (show() has nothing new), and the failure must stay up over it.
+    await inject("failure", injectedFailure, null);
+    await page.waitForFunction(() => location.hash.includes("firstWeight=2"), null, { timeout: 3000 });
+    await page.click("#langBtn");
+    const afterDocRu = await settled(true, null);
+    await page.click("#langBtn");
+    const afterDocEn = await settled(true, null);
+    if (!afterDocRu || !afterDocEn)
+      fail(`a document re-sent for the failed args took their failure down (ru ${afterDocRu}, en ${afterDocEn})`);
+    await page.locator('[data-arg="firstWeight"]').fill(defaultWeight);
+    const recoveredAgain = await settled(false, null);
+    if (!recoveredAgain) fail("other args after a render failure left it up");
+    await page.evaluate(() => (window.dispatchEvent = window.e2eDispatch));
+    // A failure, then the overview, then the story at other args: the story view's "Rendering…"
+    // stays up until their document, rather than the old failure taking it down. Read in the
+    // hashchange listener after the page's own, which shows the story synchronously.
+    await inject("failure", injectedFailure, null);
+    const reopened = await page.evaluate(async () => {
+      const id = document.body.dataset.showing.split(" ")[0];
+      const shown = (hash) =>
+        new Promise((resolve) => {
+          addEventListener("hashchange", () => resolve(), { once: true });
+          location.hash = hash;
+        });
+      await shown("#/");
+      await shown("#/story/" + id + "?firstWeight=3");
+      const overlay = document.getElementById("stageOverlay");
+      return { failed: document.body.dataset.failed ?? null, overlay: overlay.hidden ? null : overlay.textContent };
+    });
+    const rendering = await page.evaluate(() => window.RcI18n.t("stage.rendering"));
+    if (reopened.failed !== null || reopened.overlay !== rendering)
+      fail(`reopening the story at other args after a failure: ${JSON.stringify(reopened)}`);
+    if (!(await settled(false, null))) fail("reopening the story after a failure never rendered");
+    if (
+      stale.failed === null &&
+      stale.overlay === null &&
+      current.overlay &&
+      [back, keptRu, keptEn, recovered, afterDocRu, afterDocEn, recoveredAgain].every(Boolean) &&
+      reopened.overlay === rendering
+    )
       console.log("  ok failures: late ones dropped, shown ones kept across a language switch, cleared by other args");
   }
 
