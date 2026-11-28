@@ -24,6 +24,10 @@
   // Search finds a story by its name in either language, or by its function.
   const storyMatches = (story, q) =>
     [story.name, storyName(story), story.function].some((x) => x.toLowerCase().includes(q));
+  // A component's title in the page's language; search finds a component by its title in either.
+  const componentTitle = (component) => I18n.component(component).title;
+  const componentMatches = (component, q) =>
+    [component.title, componentTitle(component)].some((x) => x.toLowerCase().includes(q));
 
   // ------------------------------------------------------------------------------------------
   // HTML: escaped by default
@@ -306,7 +310,7 @@
     const nav = $("nav");
     const byCategory = new Map();
     for (const c of state.components) {
-      const matches = !q || c.title.toLowerCase().includes(q) || c.stories.some((s) => storyMatches(s, q));
+      const matches = !q || componentMatches(c, q) || c.stories.some((s) => storyMatches(s, q));
       if (!matches) continue;
       if (!byCategory.has(c.category)) byCategory.set(c.category, []);
       byCategory.get(c.category).push(c);
@@ -330,11 +334,11 @@
       for (const c of byCategory.get(cat)) {
         const open = q || state.expanded.has(c.id) || (state.current && state.current.component.id === c.id);
         parts.push(
-          html`<button class="nav-comp" data-comp="${c.id}" aria-expanded="${open ? "true" : "false"}">${c.title}</button>`,
+          html`<button class="nav-comp" data-comp="${c.id}" aria-expanded="${open ? "true" : "false"}">${componentTitle(c)}</button>`,
         );
         if (open) {
           for (const s of c.stories) {
-            if (q && !(c.title.toLowerCase().includes(q) || storyMatches(s, q))) continue;
+            if (q && !(componentMatches(c, q) || storyMatches(s, q))) continue;
             parts.push(
               html`<a class="nav-link" href="#/story/${s.id}" ${s.id === currentId ? current : ""}>${storyName(s)}</a>`,
             );
@@ -413,7 +417,7 @@
     $("storyView").hidden = false;
     $("stageWrap").classList.remove("offstage");
     $("panel").hidden = false;
-    $("crumbs").textContent = I18n.category(component.category) + " / " + component.title;
+    $("crumbs").textContent = I18n.category(component.category) + " / " + componentTitle(component);
     const words = I18n.story(story);
     $("storyTitle").textContent = words.name;
     $("storyDesc").textContent = words.description;
@@ -432,7 +436,7 @@
     // `how` is the hand-written HTML for this component, bundled in i18n.js.
     // eslint-disable-next-line no-restricted-syntax -- how is I18n.how(): bundled markup from i18n.js
     setHtml($("storyHow"), how ? html`<summary>${t("how.title")}</summary>${raw(how)}` : html``);
-    document.title = component.title + " · " + words.name + " — Remote Compose Storybook";
+    document.title = componentTitle(component) + " · " + words.name + " — Remote Compose Storybook";
     sizeStage();
     // Stage and story go to the player together, so it never re-renders the previous story at the
     // new size; the values come back canonical (clamped, defaulted) for the controls and the code.
@@ -489,7 +493,8 @@
     overlay(null);
     $("docStats").textContent = t("stats", { bytes: doc.bytes.toLocaleString(), ops: doc.operations });
     const { component, story } = state.current;
-    $("stage").setAttribute("aria-label", `Stage: ${component.title}, ${storyName(story)}`); // lint-ok: a DOM attribute name, as everywhere in this file
+    const stageLabel = t("stage.label", { component: componentTitle(component), story: storyName(story) });
+    $("stage").setAttribute("aria-label", stageLabel); // lint-ok: a DOM attribute name, as everywhere in this file
     $("stageText").textContent = (doc.texts || []).length
       ? t("stage.text", { texts: doc.texts.join("; ") })
       : (I18n.plain(component) && I18n.plain(component).what) || I18n.story(story).description;
@@ -735,7 +740,7 @@
 
   function renderDocs() {
     const { component } = state.current;
-    const parts = [html`<div class="docs"><p>${component.description}</p>`];
+    const parts = [html`<div class="docs"><p>${I18n.component(component).description}</p>`];
     const how = I18n.how(component);
     // `how` is the hand-written HTML for this component, bundled in i18n.js.
     // eslint-disable-next-line no-restricted-syntax -- how is I18n.how(): bundled markup from i18n.js
@@ -968,7 +973,8 @@ dependencies {
             .filter((c) => c.category === cat)
             .map((c) => {
               const plain = I18n.plain(c);
-              return html`<a class="card" href="${first(c)}"><b>${c.title}</b><span>${plain ? plain.what : c.description}</span></a>`;
+              const words = I18n.component(c);
+              return html`<a class="card" href="${first(c)}"><b>${words.title}</b><span>${plain ? plain.what : words.description}</span></a>`;
             })}</div>`,
       )}
 

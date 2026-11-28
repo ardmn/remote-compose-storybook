@@ -50,6 +50,7 @@
     "stage.failed": "This story failed to compose:\n{message}",
     "stage.crashed": "The player stopped: {message}\nReload the page to continue.",
     "stage.text": "Text on the stage: {texts}",
+    "stage.label": "Stage: {component}, {story}",
     stats: "{bytes} bytes · {ops} ops",
     "controls.none": "This story has no args. Interact with it on the stage.",
     "controls.name": "Name",
@@ -171,6 +172,7 @@
     "stage.failed": "Эта story не собралась:\n{message}",
     "stage.crashed": "Плеер остановился: {message}\nОбновите страницу.",
     "stage.text": "Текст на сцене: {texts}",
+    "stage.label": "Сцена: {component}, {story}",
     stats: "{bytes} байт · {ops} операций",
     "controls.none": "У этой story нет параметров. Взаимодействуйте с ней на сцене.",
     "controls.name": "Имя",
@@ -812,6 +814,168 @@
     ],
   };
 
+  // Each component's title and description (the Docs tab) in Russian, by component id:
+  // [title, description]. The title is null where it is an API name (RemoteBox, padding) or a Wear
+  // Material 3 component's design-system name (Button, Card): those stay as they are; only prose
+  // titles (the recipes) are translated. The end-to-end test fails when a component has no entry.
+  const componentsRu = {
+    "remote-text": [
+      null,
+      "Рисует RemoteString с цветом, размером, насыщенностью, стилем, семейством шрифта, выравниванием и обрезкой; все атрибуты можно передать и одним RemoteTextStyle.",
+    ],
+    "remote-basic-text": [
+      null,
+      "Базовый текстовый примитив foundation, без значений по умолчанию, которые задаёт RemoteText.",
+    ],
+    "remote-image": [
+      null,
+      "Рисует RemoteImageBitmap — встроенный в документ или загруженный по URL — с масштабированием RemoteContentScale.",
+    ],
+    "remote-basic-image": [null, "Базовый примитив изображения foundation."],
+    "remote-basic-icon": [
+      null,
+      "Рисует RemoteImageVector — вектор из команд контура, — окрашенный во время проигрывания.",
+    ],
+    "remote-canvas": [
+      null,
+      "Рисование в immediate mode, записанное в документ: фигуры, линии, текст и трансформации с RemotePaint.",
+    ],
+    "remote-brush": [null, "Градиенты как шейдеры для RemotePaint."],
+    "remote-outline": [null, "RemoteShape создаёт RemoteOutline для заданного размера; drawOutline его рисует."],
+    "draw-with-content": [null, "Рисование позади или поверх собственного содержимого компонента."],
+    "remote-component": [
+      null,
+      "Размер и положение родительского компонента как удалённые значения, известные только во время проигрывания.",
+    ],
+    "remote-text-measurer": [
+      null,
+      "Размеры текста как удалённые значения, которые плеер измеряет своими шрифтами: рамка строки и базовая линия, ascent и descent шрифта, границы закрашенной части и табличная ширина.",
+    ],
+    "remote-box": [
+      null,
+      "Кладёт дочерние элементы друг на друга и располагает их по contentAlignment. Перегрузка без содержимого рисует только свои модификаторы.",
+    ],
+    "remote-row": [
+      null,
+      "Ставит дочерние элементы по горизонтали. horizontalArrangement распределяет свободное место, verticalAlignment выравнивает элементы поперёк ряда, а RemoteRowScope.weight делит оставшуюся ширину.",
+    ],
+    "remote-column": [
+      null,
+      "Ставит дочерние элементы по вертикали, с verticalArrangement, horizontalAlignment и RemoteColumnScope.weight.",
+    ],
+    "remote-arrangement": [null, "Фиксированный промежуток между дочерними элементами ряда или колонки."],
+    "remote-spacer": [null, "Пустое место того размера, который задаёт его модификатор (foundation)."],
+    "remote-collapsible": [
+      null,
+      "Как колонка или ряд, но элементы, которые не помещаются, скрываются — первыми те, у кого collapsiblePriority ниже. Уменьшите контейнер и посмотрите, как они пропадают.",
+    ],
+    "remote-fit-box": [
+      null,
+      "Показывает первый дочерний элемент, который помещается в доступное место: адаптивную раскладку выбирает плеер, а не сервер.",
+    ],
+    "size-modifiers": [null, "Фиксированные, дробные, ограниченные и подстраивающиеся под содержимое размеры."],
+    "padding-offset": [
+      null,
+      "Отступ вокруг содержимого, смещение при рисовании и порядок наложения соседних элементов.",
+    ],
+    "background-border-clip": [null, "Залить компонент, обвести его и обрезать по RemoteShape."],
+    "transform-modifiers": [null, "Меняют то, как компонент рисуется, не меняя раскладку."],
+    visibility: [
+      null,
+      "Показать, скрыть (сохранив место) или убрать компонент по значению RemoteInt, которое может менять плеер.",
+    ],
+    scroll: [null, "Прокрутка, которую целиком обрабатывает плеер. Потяните содержимое на сцене."],
+    "align-by-baseline": [null, "Выравнивание текстов разного размера в ряду по базовой линии."],
+    clickable: [
+      null,
+      "Тапы меняют состояние, которое хранится в документе; плеер пересчитывает всё, что его читает. Нажмите на сцену.",
+    ],
+    "host-action": [
+      null,
+      "Действия, которые получает приложение, проигрывающее документ. Нажмите на сцену, затем откройте вкладку «События».",
+    ],
+    touch: [null, "Действия на каждой фазе касания. Нажмите на сцену и удерживайте."],
+    semantics: [null, "Свойства доступности, которые документ несёт для дерева доступности плеера."],
+    "animate-value": [null, "Значения, которые плеер анимирует к цели при каждом её изменении. Нажмите на сцену."],
+    "enter-exit": [null, "Переходы, которые плеер проигрывает, когда меняется видимость или раскладка компонента."],
+    "shared-element": [null, "Один элемент переезжает между двумя состояниями RemoteStateLayout. Нажмите на сцену."],
+    "remote-state-layout": [
+      null,
+      "В документе есть все ветки; плеер показывает ту, что соответствует текущему состоянию. Нажмите на сцену.",
+    ],
+    "named-state": [
+      null,
+      "Именованные значения с умолчаниями в документе: приложение может переопределить их во время проигрывания без нового документа.",
+    ],
+    expressions: [
+      null,
+      "Арифметика и математика над удалёнными значениями строят выражения, которые плеер вычисляет в каждом кадре.",
+    ],
+    "color-expressions": [null, "Цвета, которые вычисляет плеер: lerp, hsv и copy с вычисленной прозрачностью."],
+    "time-config": [null, "Значения, которые знает только плеер: часы и параметры его экрана."],
+    "recipe-product-card": [
+      "Карточка товара",
+      "Карточка товара из строительных блоков: изображение, текст, кнопка, чей счётчик корзины хранится в документе, и действие для приложения.",
+    ],
+    "recipe-weather-widget": [
+      "Виджет погоды",
+      "Виджет в духе домашнего экрана: три раскладки, из которых плеер выбирает по размеру, живые данные от приложения через именованные значения и часы устройства.",
+    ],
+    "recipe-onboarding": ["Онбординг", "Три шага подряд: все шаги есть в документе, и плеер переключает их сам."],
+    "recipe-media-player": [
+      "Медиаплеер",
+      "Play/pause на устройстве, полоса прогресса, которую двигают часы плеера, и действие для приложения.",
+    ],
+    "recipe-settings": [
+      "Экран настроек",
+      "Переключатели, которые хранятся на устройстве и сообщаются приложению, и значения, которые задаёт приложение (Wi-Fi, яркость).",
+    ],
+    "wear-button": [
+      null,
+      "Основная кнопка Wear OS: пилюля на всю ширину с подписью, необязательной второй подписью и иконкой, в пяти цветовых наборах от Filled до Child.",
+    ],
+    "wear-compact-button": [
+      null,
+      "Короткая невысокая кнопка для второстепенных действий: с иконкой, подписью или обоими.",
+    ],
+    "wear-edge-button": [
+      null,
+      "Кнопка, прижатая к нижнему краю круглого экрана, в четырёх высотах, для главного действия экрана.",
+    ],
+    "wear-icon-button": [null, "Круглая кнопка только с иконкой: filled, filled tonal и outlined."],
+    "wear-text-button": [null, "Круглая кнопка с коротким текстом, например числом или двумя буквами."],
+    "wear-toggle-buttons": [
+      null,
+      "Круглые кнопки, которые остаются включёнными или выключенными: с иконкой и с текстом. Их состояние хранится в документе.",
+    ],
+    "wear-button-group": [
+      null,
+      "Ряд кнопок, которые делят ширину, со стандартными отступами Wear. Нажатая кнопка растёт, а соседние сжимаются.",
+    ],
+    "wear-checkbox-button": [
+      null,
+      "Кнопка на всю ширину с чекбоксом и её разделённый вариант, где подпись открывает подробности, а флажок переключается.",
+    ],
+    "wear-switch-button": [null, "Кнопка на всю ширину с переключателем и её разделённый вариант."],
+    "wear-radio-button": [null, "Кнопки на всю ширину для выбора одного варианта, обычные и разделённые."],
+    "wear-card": [null, "Нажимаемая поверхность для блока содержимого: залитая, с обводкой или поверх изображения."],
+    "wear-app-card": [null, "Карточка для элемента вроде уведомления: название приложения, время, заголовок и текст."],
+    "wear-title-card": [null, "Карточка, где главное — заголовок, со временем и подзаголовком."],
+    "wear-text": [null, "Текст в шрифтовой шкале и цветах Wear из RemoteMaterialTheme."],
+    "wear-icon": [null, "Векторная иконка, окрашенная в цветовую роль из темы."],
+    "wear-circular-progress": [
+      null,
+      "Кольцо, которое заполняется, показывая прогресс, или крутится, пока объём неизвестен.",
+    ],
+    "wear-linear-progress": [null, "Горизонтальная полоса, которая заполняется, показывая прогресс."],
+    "wear-curved-progress": [null, "Прогресс вдоль края круглого экрана, вокруг содержимого."],
+    "wear-page-indicator": [null, "Точки, которые показывают, какая страница пейджера на экране; внизу или сбоку."],
+    "wear-theme": [
+      null,
+      "Тема Wear Material 3: цвета, шрифты, формы и анимации, которые читает каждый компонент Wear. Переопределите несколько — и все компоненты внутри темы последуют за ними.",
+    ],
+  };
+
   // "How it works": what the API does under the hood, for components where that is not obvious.
   // Checked against AndroidX's sources (remote-creation-compose RemoteStateLayout.kt, RemoteEnum.kt).
   const howEn = {
@@ -893,6 +1057,11 @@
       }
       return component.plain;
     },
+    // The component's title and description in the current language: {title, description}.
+    component(component) {
+      const ru = I18n.lang === "ru" && componentsRu[component.id];
+      return { title: (ru && ru[0]) || component.title, description: (ru && ru[1]) || component.description };
+    },
     // The story's name and description in the current language: {name, description}.
     story(story) {
       const ru = I18n.lang === "ru" && storiesRu[story.id];
@@ -922,7 +1091,7 @@
         });
       }
     },
-    keys: { en, ru, plainRu, categoriesRu, storiesRu },
+    keys: { en, ru, plainRu, categoriesRu, storiesRu, componentsRu },
   };
   document.documentElement.lang = I18n.lang;
   window.RcI18n = I18n;

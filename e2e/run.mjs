@@ -78,6 +78,21 @@ console.log(`${catalog.components.length} components, ${stories.length} stories 
   if (missing.length || extra.length)
     fail(`web/i18n.js storiesRu: missing ${missing.join(", ") || "none"}; not a story ${extra.join(", ") || "none"}`);
 }
+// Every component has its Russian description (and a Russian title where its title is prose).
+{
+  const translated = await page.evaluate(() => window.RcI18n.keys.componentsRu);
+  const ids = new Set(catalog.components.map((c) => c.id));
+  const missing = catalog.components.filter((c) => !translated[c.id]?.[1]).map((c) => c.id);
+  const extra = Object.keys(translated).filter((id) => !ids.has(id));
+  // Recipe titles are prose ("Weather widget"), not API names: they must be translated.
+  const untitled = catalog.components
+    .filter((c) => c.category === "Recipes" && !translated[c.id]?.[0])
+    .map((c) => c.id);
+  if (missing.length || extra.length || untitled.length)
+    fail(
+      `web/i18n.js componentsRu: missing ${missing.join(", ") || "none"}; not a component ${extra.join(", ") || "none"}; recipes without a Russian title ${untitled.join(", ") || "none"}`,
+    );
+}
 
 // Pages.
 await page.waitForSelector("#page h1");
@@ -491,7 +506,7 @@ if (only) {
   };
   const cardOf = (html) => {
     const image = meta(html, "og:image");
-    const m = image && /^https?:\/\/[^/]+\/(?:[^?]*?\/)?((?:s\/[\w-]+\/card|social)\.jpg)\?v=/.exec(image);
+    const m = image && /^https?:\/\/[^/]+\/(?:[^?]*?\/)?((?:s\/[\w-]+\/(?:ru\/)?card|social)\.jpg)\?v=/.exec(image);
     return m ? path.join(site, m[1]) : null;
   };
   const bad = [];
@@ -509,6 +524,16 @@ if (only) {
     } else if (meta(html, "twitter:card") !== "summary_large_image") bad.push(`${s.id}: no large-image card`);
     else if (!size || size.width !== 1200 || size.height !== 630) bad.push(`${s.id}: card ${JSON.stringify(size)}`);
     else if (/http-equiv="refresh"/.test(html)) bad.push(`${s.id}: a meta refresh would take crawlers to index.html`);
+    // The Russian page has its own Russian card, not the English one.
+    const ruFile = path.join(shareDir, s.id, "ru", "index.html");
+    const ruHtml = fs.existsSync(ruFile) ? fs.readFileSync(ruFile, "utf8") : "";
+    const ruCard = cardOf(ruHtml);
+    const ruSize = ruCard && fs.existsSync(ruCard) ? jpegSize(fs.readFileSync(ruCard)) : null;
+    if (ruCard !== path.join(shareDir, s.id, "ru", "card.jpg"))
+      bad.push(`${s.id}/ru: og:image ${meta(ruHtml, "og:image")}`);
+    else if (!ruSize || ruSize.width !== 1200 || ruSize.height !== 630)
+      bad.push(`${s.id}/ru: card ${JSON.stringify(ruSize)}`);
+    else if (!/[а-яё]/i.test(meta(ruHtml, "og:image:alt") || "")) bad.push(`${s.id}/ru: og:image:alt is not Russian`);
   }
   const index = fs.readFileSync(path.join(site, "index.html"), "utf8");
   const siteCard = cardOf(index);
