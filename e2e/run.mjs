@@ -79,8 +79,11 @@ console.log(`${catalog.components.length} components, ${stories.length} stories 
     fail(`web/i18n.js storiesRu: missing ${missing.join(", ") || "none"}; not a story ${extra.join(", ") || "none"}`);
 }
 // Every component has its Russian description (and a Russian title where its title is prose).
+// Component titles by language, for the static pages below.
+const componentsRu = await page.evaluate(() => window.RcI18n.keys.componentsRu);
+const titleIn = (component, lang) => (lang === "ru" && componentsRu[component.id]?.[0]) || component.title;
 {
-  const translated = await page.evaluate(() => window.RcI18n.keys.componentsRu);
+  const translated = componentsRu;
   const ids = new Set(catalog.components.map((c) => c.id));
   const missing = catalog.components.filter((c) => !translated[c.id]?.[1]).map((c) => c.id);
   const extra = Object.keys(translated).filter((id) => !ids.has(id));
@@ -587,7 +590,8 @@ if (only) {
       if (!html.startsWith("<!doctype html>") || !html.includes(`<html lang="${lang}">`)) seo.push(`${rel}: lang`);
       else if (canonical !== absolute(rel)) seo.push(`${rel}: canonical ${canonical}`);
       else if (!/hreflang="ru"/.test(html) || !/hreflang="x-default"/.test(html)) seo.push(`${rel}: hreflang`);
-      else if (!/<h1>/.test(html) || !html.includes(st.component.title)) seo.push(`${rel}: no h1 with the title`);
+      else if (!/<h1>/.test(html) || !html.includes(titleIn(st.component, lang)))
+        seo.push(`${rel}: no h1 with the title`);
       else if (!/<pre><code>[\s\S]*@RemoteComposable/.test(html)) seo.push(`${rel}: no code`);
       else if (!Array.isArray(ld) || ld[0]["@type"] !== "TechArticle" || ld[1]["@type"] !== "BreadcrumbList")
         seo.push(`${rel}: structured data`);
