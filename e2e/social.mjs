@@ -3,6 +3,7 @@
 // every "#/story/..." link would show the same site card. For each story this writes
 //   s/<story-id>/index.html  its own title, description and image; a browser is sent on to the story
 //   s/<story-id>/card.jpg    1200x630: the component, what it is for, and the story's stage
+//   s/<story-id>/ru/card.jpg the same card in Russian, for the Russian page (pages.mjs)
 // plus the site card (social.jpg) and Open Graph tags in index.html, and sets "sharePages" in
 // data/meta.json so "Copy link" hands out the s/<id>/ address. The share page is also the story's
 // static page for search engines (pages.mjs): s/<id>/ and s/<id>/ru/, with sitemap.xml and llms.txt.
@@ -88,7 +89,10 @@ const CARD_STYLE = `
   .grid .stage { width: auto; padding: 14px; border-radius: 16px; }
 `;
 
-function storyCard({ crumb, title, subtitle, description, shot }) {
+// The card's footer in each language; the API name stays as it is in the code.
+const CARD_FOOT = { en: "Live demo, code and docs for", ru: "Живое демо, код и документация для" };
+
+function storyCard({ crumb, title, subtitle, description, shot, lang }) {
   return `<!doctype html><html><head><meta charset="utf-8"><style>${CARD_STYLE}</style></head><body>
     <div class="text">
       <div class="brand"><img src="icon.svg" alt="" /><span>Remote Compose <b>Storybook</b></span></div>
@@ -96,7 +100,7 @@ function storyCard({ crumb, title, subtitle, description, shot }) {
       <h1>${esc(title)}</h1>
       ${subtitle ? `<h2>${esc(subtitle)}</h2>` : ""}
       <p>${esc(description)}</p>
-      <div class="foot">Live demo, code and docs for <code>@RemoteComposable</code></div>
+      <div class="foot">${esc(CARD_FOOT[lang])} <code>@RemoteComposable</code></div>
     </div>
     <div class="stage"><img src="data:image/png;base64,${shot.toString("base64")}" alt="" /></div>
   </body></html>`;
@@ -137,6 +141,7 @@ const russian = await page.evaluate((components) => {
   const out = {};
   for (const c of components)
     out[c.id] = {
+      title: I18n.component(c).title,
       plain: I18n.plain(c),
       how: I18n.how(c),
       category: I18n.category(c.category),
@@ -187,8 +192,24 @@ for (const component of catalog.components) {
         subtitle: multiple ? story.name : "",
         description: what,
         shot,
+        lang: "en",
       }),
       path.join(dir, "card.jpg"),
+    );
+    const ru = russian[component.id];
+    const ruStory = ru.stories[story.id];
+    const ruWhat = ru.plain?.what || ruStory.description || "";
+    fs.mkdirSync(path.join(dir, "ru"), { recursive: true });
+    await renderCard(
+      storyCard({
+        crumb: ru.category,
+        title: ru.title,
+        subtitle: multiple ? ruStory.name : "",
+        description: ruWhat,
+        shot,
+        lang: "ru",
+      }),
+      path.join(dir, "ru", "card.jpg"),
     );
     const description = story.description && story.description !== what ? `${what} ${story.description}` : what;
     // The stage at its size in CSS pixels: the shot has twice the pixels.
@@ -215,16 +236,14 @@ for (const component of catalog.components) {
       siblings: component.stories.filter((x) => x !== story).map((x) => ({ id: x.id, name: x.name })),
       related: catalog.components
         .filter((c) => c.category === component.category && c !== component && c.stories.length)
-        .map((c) => ({ id: c.stories[0].id, title: c.title })),
+        .map((c) => ({ id: c.stories[0].id, title: c.title, component: c.id })),
       image: `${siteUrl}s/${story.id}/stage.png`,
       card: `${siteUrl}s/${story.id}/card.jpg?v=${version}`,
       imageSize: { width: Math.round(px.width / 2), height: Math.round(px.height / 2) },
       dateModified: today,
     };
-    const ru = russian[component.id];
-    const ruStory = ru.stories[story.id];
-    const ruTitle = multiple ? `${component.title} · ${ruStory.name}` : component.title;
-    const ruWhat = ru.plain?.what || ruStory.description || "";
+    const ruTitle = multiple ? `${ru.title} · ${ruStory.name}` : ru.title;
+    const ruCard = `${siteUrl}s/${story.id}/ru/card.jpg?v=${version}`;
     const ruDescription =
       ruStory.description && ruStory.description !== ruWhat ? `${ruWhat} ${ruStory.description}` : ruWhat;
     const tags = (lang) =>
@@ -232,7 +251,7 @@ for (const component of catalog.components) {
         title: lang === "ru" ? ruTitle : title,
         description: lang === "ru" ? ruDescription : description,
         url: siteUrl + pagePath(story.id, lang),
-        image: common.card,
+        image: lang === "ru" ? ruCard : common.card,
         alt: lang === "ru" ? `${ruTitle}: живой документ Remote Compose` : `${title}: a live Remote Compose document`,
         locale: lang === "ru" ? "ru_RU" : "en_US",
       });
@@ -247,16 +266,18 @@ for (const component of catalog.components) {
         ogTags: tags("en"),
       }),
     );
-    fs.mkdirSync(path.join(dir, "ru"), { recursive: true });
     fs.writeFileSync(
       path.join(dir, "ru", "index.html"),
       storyPage({
         ...common,
         lang: "ru",
         title: ruTitle,
+        componentTitle: ru.title,
+        card: ruCard,
         storyName: ruStory.name,
         description: ruStory.description || "",
         siblings: common.siblings.map((x) => ({ id: x.id, name: ru.stories[x.id].name })),
+        related: common.related.map((x) => ({ ...x, title: russian[x.component].title })),
         category: ru.category,
         plain: ru.plain || component.plain || { what, useWhen: [] },
         how: ru.how,

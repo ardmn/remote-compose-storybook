@@ -78,6 +78,24 @@ console.log(`${catalog.components.length} components, ${stories.length} stories 
   if (missing.length || extra.length)
     fail(`web/i18n.js storiesRu: missing ${missing.join(", ") || "none"}; not a story ${extra.join(", ") || "none"}`);
 }
+// Every component has its Russian description (and a Russian title where its title is prose).
+// Component titles by language, for the static pages below.
+const componentsRu = await page.evaluate(() => window.RcI18n.keys.componentsRu);
+const titleIn = (component, lang) => (lang === "ru" && componentsRu[component.id]?.[0]) || component.title;
+{
+  const translated = componentsRu;
+  const ids = new Set(catalog.components.map((c) => c.id));
+  const missing = catalog.components.filter((c) => !translated[c.id]?.[1]).map((c) => c.id);
+  const extra = Object.keys(translated).filter((id) => !ids.has(id));
+  // Recipe titles are prose ("Weather widget"), not API names: they must be translated.
+  const recipes = catalog.components.filter((c) => c.stories.some((st) => st.id.startsWith("recipe-")));
+  if (!recipes.length) fail("no recipe component found: the Russian recipe-title check checks nothing");
+  const untitled = recipes.filter((c) => !translated[c.id]?.[0]).map((c) => c.id);
+  if (missing.length || extra.length || untitled.length)
+    fail(
+      `web/i18n.js componentsRu: missing ${missing.join(", ") || "none"}; not a component ${extra.join(", ") || "none"}; recipes without a Russian title ${untitled.join(", ") || "none"}`,
+    );
+}
 
 // Pages.
 await page.waitForSelector("#page h1");
@@ -370,6 +388,51 @@ if (!only) {
   if ((await openStory("remote-box--layering")) !== "ok") fail("returning to the same story left it rendering");
   else console.log("  ok return to the same story");
 
+  // A late document for the shown story's other args (the player still finishing the previous
+  // args) changes nothing on the page; one for the args the page asked for is shown. Reports are
+  // dispatched as the player dispatches them, and the listener runs inside dispatchEvent, so the
+  // state read right after it is the state the report left: no waiting.
+  {
+    await openStory("remote-row--weights");
+    const panels = () =>
+      page.evaluate(() => ({
+        stats: document.getElementById("docStats").textContent,
+        rendered: document.body.dataset.rendered,
+        stageText: document.getElementById("stageText").textContent,
+        document: document.getElementById("document").textContent,
+      }));
+    const deliver = (args) =>
+      page.evaluate((reportArgs) => {
+        const story = document.body.dataset.showing.split(" ")[0];
+        const report = {
+          story,
+          args: reportArgs ?? document.body.dataset.showing.slice(story.length + 1),
+          bytes: 987654,
+          operations: 4321,
+          structure: "INJECTED DOCUMENT",
+          diff: null,
+          base64: "",
+          texts: ["INJECTED TEXT"],
+          named: [],
+        };
+        window.dispatchEvent(new CustomEvent("rcstorybook:document", { detail: JSON.stringify(report) }));
+      }, args);
+    await page.click('[data-tab="document"]');
+    const before = await panels();
+    await deliver(JSON.stringify({ firstWeight: "previous" }));
+    const afterStale = await panels();
+    const changed = Object.keys(before).filter((k) => before[k] !== afterStale[k]);
+    if (changed.length) fail(`a document for the story's previous args changed ${changed.join(", ")}`);
+    // The control: the same report with the args the page asked for reaches the panels.
+    await deliver(null);
+    const afterCurrent = await panels();
+    if (!afterCurrent.stats.includes("4321") || !afterCurrent.document.includes("INJECTED DOCUMENT"))
+      fail(`a document for the requested args was not shown: ${JSON.stringify(afterCurrent)}`);
+    if (!changed.length && afterCurrent.stats.includes("4321"))
+      console.log("  ok a late document for old args is dropped");
+    await page.click('[data-tab="controls"]');
+  }
+
   // Args from a URL are clamped or defaulted, and the Code tab prints what the player draws.
   await openStory("remote-box--content-alignment", "?boxSize=99999&childSize=abc&contentAlignment=Bogus");
   const usage = await page.textContent("#code pre");
@@ -395,6 +458,22 @@ if (!only) {
   const viaText = await injected();
   if (viaColor || viaText) fail(`a URL arg injected markup (color: ${viaColor}, text: ${viaText})`);
   else console.log("  ok URL args are escaped");
+
+  // Search finds a component and a story by their names in the other language too (the page is
+  // English here): the Russian recipe title and the Russian story name.
+  {
+    const found = [];
+    for (const [q, id] of [
+      ["Виджет погоды", "recipe-weather-widget"],
+      ["Варианты кнопки", "wear-button"],
+    ]) {
+      await page.fill("#search", q);
+      found.push(await page.locator(`[data-comp="${id}"]`).count());
+    }
+    await page.fill("#search", "");
+    if (found.some((n) => n !== 1)) fail(`search in the other language found ${found} (want 1,1)`);
+    else console.log("  ok search matches names in either language");
+  }
   await setLayout("topstart");
 
   // Host values replay the same document with values set by name.
@@ -446,7 +525,7 @@ if (only) {
   };
   const cardOf = (html) => {
     const image = meta(html, "og:image");
-    const m = image && /^https?:\/\/[^/]+\/(?:[^?]*?\/)?((?:s\/[\w-]+\/card|social)\.jpg)\?v=/.exec(image);
+    const m = image && /^https?:\/\/[^/]+\/(?:[^?]*?\/)?((?:s\/[\w-]+\/(?:ru\/)?card|social)\.jpg)\?v=/.exec(image);
     return m ? path.join(site, m[1]) : null;
   };
   const bad = [];
@@ -462,8 +541,20 @@ if (only) {
     if (!meta(html, "og:title")?.includes(s.component.title) || !meta(html, "og:description")) {
       bad.push(`${s.id}: title or description missing`);
     } else if (meta(html, "twitter:card") !== "summary_large_image") bad.push(`${s.id}: no large-image card`);
+    else if (card !== path.join(shareDir, s.id, "card.jpg")) bad.push(`${s.id}: og:image ${meta(html, "og:image")}`);
     else if (!size || size.width !== 1200 || size.height !== 630) bad.push(`${s.id}: card ${JSON.stringify(size)}`);
     else if (/http-equiv="refresh"/.test(html)) bad.push(`${s.id}: a meta refresh would take crawlers to index.html`);
+    // The Russian page has its own Russian card, not the English one.
+    const ruFile = path.join(shareDir, s.id, "ru", "index.html");
+    const ruHtml = fs.existsSync(ruFile) ? fs.readFileSync(ruFile, "utf8") : "";
+    const ruCard = cardOf(ruHtml);
+    const ruSize = ruCard && fs.existsSync(ruCard) ? jpegSize(fs.readFileSync(ruCard)) : null;
+    if (ruCard !== path.join(shareDir, s.id, "ru", "card.jpg"))
+      bad.push(`${s.id}/ru: og:image ${meta(ruHtml, "og:image")}`);
+    else if (!ruSize || ruSize.width !== 1200 || ruSize.height !== 630)
+      bad.push(`${s.id}/ru: card ${JSON.stringify(ruSize)}`);
+    else if (!meta(ruHtml, "og:image:alt")?.startsWith(titleIn(s.component, "ru")))
+      bad.push(`${s.id}/ru: og:image:alt ${meta(ruHtml, "og:image:alt")} does not name ${titleIn(s.component, "ru")}`);
   }
   const index = fs.readFileSync(path.join(site, "index.html"), "utf8");
   const siteCard = cardOf(index);
@@ -517,7 +608,8 @@ if (only) {
       if (!html.startsWith("<!doctype html>") || !html.includes(`<html lang="${lang}">`)) seo.push(`${rel}: lang`);
       else if (canonical !== absolute(rel)) seo.push(`${rel}: canonical ${canonical}`);
       else if (!/hreflang="ru"/.test(html) || !/hreflang="x-default"/.test(html)) seo.push(`${rel}: hreflang`);
-      else if (!/<h1>/.test(html) || !html.includes(st.component.title)) seo.push(`${rel}: no h1 with the title`);
+      else if (!/<h1>/.test(html) || !html.includes(titleIn(st.component, lang)))
+        seo.push(`${rel}: no h1 with the title`);
       else if (!/<pre><code>[\s\S]*@RemoteComposable/.test(html)) seo.push(`${rel}: no code`);
       else if (!Array.isArray(ld) || ld[0]["@type"] !== "TechArticle" || ld[1]["@type"] !== "BreadcrumbList")
         seo.push(`${rel}: structured data`);

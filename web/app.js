@@ -21,9 +21,13 @@
   const esc = H.escape;
   // A story's name in the page's language.
   const storyName = (story) => I18n.story(story).name;
-  // Search finds a story by its name in either language, or by its function.
+  // Search finds a story by its name in either language, whatever the page's language, or by its
+  // function; a component by its title in either language.
   const storyMatches = (story, q) =>
-    [story.name, storyName(story), story.function].some((x) => x.toLowerCase().includes(q));
+    [...I18n.storyNames(story), story.function].some((x) => x.toLowerCase().includes(q));
+  // A component's title in the page's language.
+  const componentTitle = (component) => I18n.component(component).title;
+  const componentMatches = (component, q) => I18n.componentTitles(component).some((x) => x.toLowerCase().includes(q));
 
   // ------------------------------------------------------------------------------------------
   // HTML: escaped by default
@@ -306,7 +310,7 @@
     const nav = $("nav");
     const byCategory = new Map();
     for (const c of state.components) {
-      const matches = !q || c.title.toLowerCase().includes(q) || c.stories.some((s) => storyMatches(s, q));
+      const matches = !q || componentMatches(c, q) || c.stories.some((s) => storyMatches(s, q));
       if (!matches) continue;
       if (!byCategory.has(c.category)) byCategory.set(c.category, []);
       byCategory.get(c.category).push(c);
@@ -330,11 +334,11 @@
       for (const c of byCategory.get(cat)) {
         const open = q || state.expanded.has(c.id) || (state.current && state.current.component.id === c.id);
         parts.push(
-          html`<button class="nav-comp" data-comp="${c.id}" aria-expanded="${open ? "true" : "false"}">${c.title}</button>`,
+          html`<button class="nav-comp" data-comp="${c.id}" aria-expanded="${open ? "true" : "false"}">${componentTitle(c)}</button>`,
         );
         if (open) {
           for (const s of c.stories) {
-            if (q && !(c.title.toLowerCase().includes(q) || storyMatches(s, q))) continue;
+            if (q && !(componentMatches(c, q) || storyMatches(s, q))) continue;
             parts.push(
               html`<a class="nav-link" href="#/story/${s.id}" ${s.id === currentId ? current : ""}>${storyName(s)}</a>`,
             );
@@ -413,7 +417,7 @@
     $("storyView").hidden = false;
     $("stageWrap").classList.remove("offstage");
     $("panel").hidden = false;
-    $("crumbs").textContent = I18n.category(component.category) + " / " + component.title;
+    $("crumbs").textContent = I18n.category(component.category) + " / " + componentTitle(component);
     const words = I18n.story(story);
     $("storyTitle").textContent = words.name;
     $("storyDesc").textContent = words.description;
@@ -432,7 +436,7 @@
     // `how` is the hand-written HTML for this component, bundled in i18n.js.
     // eslint-disable-next-line no-restricted-syntax -- how is I18n.how(): bundled markup from i18n.js
     setHtml($("storyHow"), how ? html`<summary>${t("how.title")}</summary>${raw(how)}` : html``);
-    document.title = component.title + " · " + words.name + " — Remote Compose Storybook";
+    document.title = componentTitle(component) + " · " + words.name + " — Remote Compose Storybook";
     sizeStage();
     // Stage and story go to the player together, so it never re-renders the previous story at the
     // new size; the values come back canonical (clamped, defaulted) for the controls and the code.
@@ -464,11 +468,48 @@
 
   // Sends the current story with `values` to the player; the values come back canonical (clamped,
   // defaulted) for the controls and the code. `fresh`: the page has just switched to this story.
+  //
+  // Only a document of exactly these args reaches the panels (acceptDocument): the player may still
+  // finish the previous args after this. show() answers with the canonical args, but it can re-send
+  // the story's last report before it returns; such a report is held until the answer is known.
   function play(values, fresh) {
-    const id = state.current.story.id;
-    const canonical = window.rcStorybook.show(id, values, fresh);
-    state.current.values = JSON.parse(canonical);
-    document.body.dataset.showing = id + " " + canonical;
+    const current = state.current;
+    current.expectedArgs = null;
+    current.heldDocument = null;
+    let canonical;
+    try {
+      canonical = window.rcStorybook.show(current.story.id, values, fresh);
+    } finally {
+      // If show() threw, no report is held for ever: "" matches no report's args.
+      current.expectedArgs = canonical ?? "";
+    }
+    current.values = JSON.parse(canonical);
+    document.body.dataset.showing = current.story.id + " " + canonical;
+    const held = current.heldDocument;
+    current.heldDocument = null;
+    if (held) acceptDocument(held);
+  }
+
+  // Shows a document report of the current story in the panels, if it is for the args the page
+  // last asked for (play()); a report for any other args is a late one and is dropped.
+  function acceptDocument(doc) {
+    if (doc.args !== state.current.expectedArgs) return;
+    state.lastDocument = doc;
+    overlay(null);
+    $("docStats").textContent = t("stats", { bytes: doc.bytes.toLocaleString(), ops: doc.operations });
+    const { component, story } = state.current;
+    const stageLabel = t("stage.label", { component: componentTitle(component), story: storyName(story) }); // lint-ok: a translation key
+    $("stage").setAttribute("aria-label", stageLabel); // lint-ok: a DOM attribute name, as everywhere in this file
+    $("stageText").textContent = (doc.texts || []).length
+      ? t("stage.text", { texts: doc.texts.join("; ") }) // lint-ok: a translation key
+      : (I18n.plain(component) && I18n.plain(component).what) || I18n.story(story).description;
+    $("downloadRc").disabled = false;
+    renderDocument();
+    renderChanges();
+    renderHostValues();
+    $("hostState").textContent = "";
+    if (doc.diff && state.tab !== "changes") $("changesDot").hidden = false;
+    document.body.dataset.rendered = doc.story + " " + doc.args;
   }
 
   function sendStage() {
@@ -704,7 +745,7 @@
 
   function renderDocs() {
     const { component } = state.current;
-    const parts = [html`<div class="docs"><p>${component.description}</p>`];
+    const parts = [html`<div class="docs"><p>${I18n.component(component).description}</p>`];
     const how = I18n.how(component);
     // `how` is the hand-written HTML for this component, bundled in i18n.js.
     // eslint-disable-next-line no-restricted-syntax -- how is I18n.how(): bundled markup from i18n.js
@@ -937,7 +978,8 @@ dependencies {
             .filter((c) => c.category === cat)
             .map((c) => {
               const plain = I18n.plain(c);
-              return html`<a class="card" href="${first(c)}"><b>${c.title}</b><span>${plain ? plain.what : c.description}</span></a>`;
+              const words = I18n.component(c);
+              return html`<a class="card" href="${first(c)}"><b>${words.title}</b><span>${plain ? plain.what : words.description}</span></a>`;
             })}</div>`,
       )}
 
@@ -1114,22 +1156,11 @@ dependencies {
 
     window.addEventListener("rcstorybook:document", (e) => {
       const doc = JSON.parse(e.detail);
-      if (!state.current || doc.story !== state.current.story.id) return;
-      state.lastDocument = doc;
-      overlay(null);
-      $("docStats").textContent = t("stats", { bytes: doc.bytes.toLocaleString(), ops: doc.operations });
-      const { component, story } = state.current;
-      $("stage").setAttribute("aria-label", `Stage: ${component.title}, ${storyName(story)}`); // lint-ok: a DOM attribute name, as everywhere in this file
-      $("stageText").textContent = (doc.texts || []).length
-        ? t("stage.text", { texts: doc.texts.join("; ") })
-        : (I18n.plain(component) && I18n.plain(component).what) || I18n.story(story).description;
-      $("downloadRc").disabled = false;
-      renderDocument();
-      renderChanges();
-      renderHostValues();
-      $("hostState").textContent = "";
-      if (doc.diff && state.tab !== "changes") $("changesDot").hidden = false;
-      document.body.dataset.rendered = doc.story + " " + doc.args;
+      const current = state.current;
+      if (!current || doc.story !== current.story.id) return;
+      // Inside show(): which args it settles on is not known yet (play() applies it after).
+      if (current.expectedArgs === null) current.heldDocument = doc;
+      else acceptDocument(doc);
     });
     window.addEventListener("rcstorybook:event", (e) => {
       const ev = JSON.parse(e.detail);

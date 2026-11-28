@@ -7,7 +7,7 @@ kotlinx-coroutines = "1.11.0"
 # AndroidX's packages; reference/androidx-api holds the AndroidX API they are checked against.
 # Versioned through rc-players' BOM: a release republishes only the modules that changed, so the
 # creation fork and the players can be on different versions.
-rc-players = "4.0.0"
+rc-players = "4.1.0"
 
 [libraries]
 rc-players-bom = { module = "ee.schimke.composeai:rc-players-bom", version.ref = "rc-players" }
